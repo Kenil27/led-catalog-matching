@@ -83,3 +83,36 @@ describe("catalog store shared images", () => {
     resetCatalogCacheForTests();
   });
 });
+
+describe("buildCatalogRecords dedupe", () => {
+  it("does not duplicate image rows when a productId appears twice", async () => {
+    const { buildCatalogRecords } = await import("@/lib/catalog/store");
+    const base = {
+      productId: "dup",
+      itemNo: "6-197",
+      category: "unknown" as const,
+      extras: [],
+      catalogFileId: "pl",
+      catalogFileName: "pl.pdf",
+      pageNumber: 60,
+    };
+    const image = {
+      imageId: "dup-a",
+      productId: "dup",
+      view: "studio" as const,
+      imagePath: "/a.jpg",
+      mimeType: "image/jpeg",
+      contentHash: "a",
+      pageNumber: 60,
+      width: 1,
+      height: 1,
+    };
+    let records = buildCatalogRecords([base, { ...base, finish: "Gold" }], [image, image]);
+    // Simulate repeated load → save cycles (single-PDF ingest merges).
+    for (let round = 0; round < 3; round += 1) {
+      const images = records.flatMap((record) => record.images.map((img) => ({ ...image, ...img })));
+      records = buildCatalogRecords(records, images);
+    }
+    expect(records.map((record) => record.images.length)).toEqual([1, 1]);
+  });
+});

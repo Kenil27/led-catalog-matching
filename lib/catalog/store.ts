@@ -118,6 +118,9 @@ export function buildCatalogRecords(
   const byProduct = new Map<string, CatalogImageRecord[]>();
   for (const image of images) {
     const list = byProduct.get(image.productId) ?? [];
+    // Some templates emit two products with one productId (colourways on a page);
+    // without this, every merge-and-save round trip doubles their image rows.
+    if (list.some((existing) => existing.imageId === image.imageId)) continue;
     list.push({
       imageId: image.imageId,
       view: image.view,
