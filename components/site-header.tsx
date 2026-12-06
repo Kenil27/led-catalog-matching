@@ -7,7 +7,12 @@ export function SiteHeader() {
         <Link href="/" className="text-sm font-semibold tracking-wide text-ink">
           Find the light
         </Link>
-        <p className="hidden text-xs text-ink-soft sm:block">Visual catalog match</p>
+        <nav className="flex items-center gap-4 text-xs text-ink-soft">
+          <span className="hidden sm:inline">Visual catalog match</span>
+          <Link href="/settings" className="hover:text-ink">
+            Settings
+          </Link>
+        </nav>
       </div>
     </header>
   );
