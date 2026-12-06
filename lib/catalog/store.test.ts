@@ -52,3 +52,34 @@ describe("catalog media path", () => {
     expect(resolveCatalogMediaPath("/tmp/secret.jpg")).toBeUndefined();
   });
 });
+
+describe("catalog store shared images", () => {
+  it("returns every product that uses the same photo", async () => {
+    const { seedCatalogCacheForTests, getCatalogImagesByContentHash, resetCatalogCacheForTests } =
+      await import("@/lib/catalog/store");
+    const base = {
+      itemNo: "X1",
+      category: "ceiling" as const,
+      extras: [],
+      catalogFileId: "c",
+      catalogFileName: "c.pdf",
+      pageNumber: 1,
+    };
+    const image = (imageId: string, contentHash: string) => ({
+      imageId,
+      view: "lifestyle" as const,
+      imagePath: `/${imageId}.jpg`,
+      contentHash,
+    });
+    seedCatalogCacheForTests([
+      { ...base, productId: "gold", images: [image("gold-1", "shared"), image("gold-2", "g")] },
+      { ...base, productId: "black", images: [image("black-1", "shared")] },
+    ]);
+    expect(getCatalogImagesByContentHash("shared").map((ref) => ref.image.imageId)).toEqual([
+      "gold-1",
+      "black-1",
+    ]);
+    expect(getCatalogImagesByContentHash("missing")).toEqual([]);
+    resetCatalogCacheForTests();
+  });
+});

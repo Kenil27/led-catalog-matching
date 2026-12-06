@@ -44,3 +44,33 @@ describe("relevance gate", () => {
     expect(out.results.map((r) => r.id)).toEqual(["a", "b"]);
   });
 });
+
+describe("relevance gate (projected profile)", () => {
+  it("rejects unrelated photos that score ~0.38 in projected space", async () => {
+    const { PROJECTED_SCORE_PROFILE } = await import("@/lib/search/match-level");
+    const out = applyRelevanceGate(
+      [
+        { id: "a", similarityScore: 0.38 },
+        { id: "b", similarityScore: 0.36 },
+      ],
+      PROJECTED_SCORE_PROFILE.minScore,
+      PROJECTED_SCORE_PROFILE,
+    );
+    expect(out.rejected).toBe(true);
+  });
+
+  it("keeps recoloured catalog photos that score in the 0.5s", async () => {
+    const { PROJECTED_SCORE_PROFILE } = await import("@/lib/search/match-level");
+    const out = applyRelevanceGate(
+      [
+        { id: "a", similarityScore: 0.58 },
+        { id: "b", similarityScore: 0.52 },
+        { id: "c", similarityScore: 0.44 },
+      ],
+      PROJECTED_SCORE_PROFILE.minScore,
+      PROJECTED_SCORE_PROFILE,
+    );
+    expect(out.rejected).toBe(false);
+    expect(out.results.map((r) => r.id)).toEqual(["a", "b"]);
+  });
+});

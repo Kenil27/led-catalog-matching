@@ -95,6 +95,8 @@ Optional: `R2_PREFIX=led-catalog` (default) is the folder prefix inside the buck
 | `R2_PREFIX` | `led-catalog` (match publish) |
 | `EMBEDDING_MODEL` | `gemini-embedding-2` (optional) |
 | `EMBEDDING_DIMENSIONS` | `768` (optional) |
+| `PROJECTION_JSON_URL` | Optional — defaults to `projection.json` next to `CATALOG_JSON_URL` |
+| `SEARCH_PROJECTION` | Optional — `off` falls back to raw-embedding search |
 
 Do **not** set `EXTRACTED_DIR` on Vercel unless debugging; production uses remote catalog + CDN.
 
@@ -116,8 +118,9 @@ Expect `"ok": true`, `"products": …`, `"qdrantReady": true`, `"storage": "r2"`
 
 1. Add PDFs under `data/catalogs/`.
 2. `npm run ingest:catalog` (local, `QDRANT_URL` = cloud).
-3. `npm run catalogs:bootstrap` then `npm run publish:assets` (refresh R2 + JSON URLs if changed).
-4. Redeploy Vercel only if env vars changed (otherwise R2 + Qdrant updates are live immediately).
+3. `npm run index:projection` — refits the projection on the new catalog and writes a new `catalog_products_proj_<timestamp>` collection (keeps the previous one so the live site keeps working until publish).
+4. `npm run catalogs:bootstrap` then `npm run publish:assets` (refresh R2 + JSON URLs if changed; uploads `projection.json`).
+5. Redeploy (or wait for new function instances) so the server picks up the new `projection.json`. Catalog/Qdrant updates are otherwise live immediately.
 
 New PDF layouts still need a new ingest **template** before ingest.
 

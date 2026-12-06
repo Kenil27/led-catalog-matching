@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ProductCard } from "@/components/product-card";
+import { prepareUpload } from "@/lib/client/prepare-upload";
 import type { PublicExampleQuery } from "@/lib/catalog/public-types";
 import type { PublicSearchResponse } from "@/lib/search/public-types";
 
@@ -88,7 +89,7 @@ export function SearchPanel() {
       return;
     }
     const body = new FormData();
-    body.append("image", file);
+    body.append("image", await prepareUpload(file), file.name);
     await runSearch(body);
   }
 
@@ -142,9 +143,11 @@ export function SearchPanel() {
             setChosenFile(chosen);
             event.target.value = "";
             if (chosen) {
-              const body = new FormData();
-              body.append("image", chosen);
-              void runSearch(body);
+              void prepareUpload(chosen).then((prepared) => {
+                const body = new FormData();
+                body.append("image", prepared, chosen.name);
+                return runSearch(body);
+              });
             }
           }}
         />

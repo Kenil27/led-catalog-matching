@@ -52,6 +52,8 @@ export const appConfig = {
   catalogJsonUrl: process.env.CATALOG_JSON_URL?.trim() || undefined,
   /** Registry of PDF catalogs (catalogs.json). Falls back to sibling of CATALOG_JSON_URL. */
   catalogManifestUrl: process.env.CATALOG_MANIFEST_URL?.trim() || undefined,
+  /** Optional override; defaults to projection.json next to CATALOG_JSON_URL. */
+  projectionJsonUrl: process.env.PROJECTION_JSON_URL?.trim() || undefined,
   /** Public asset prefix, e.g. https://pub-….r2.dev/led-catalog */
   catalogAssetBaseUrl: process.env.CATALOG_ASSET_BASE_URL?.replace(/\/$/, "") || undefined,
   r2AccountId: process.env.R2_ACCOUNT_ID?.trim() || undefined,

@@ -102,6 +102,15 @@ async function main(): Promise<void> {
   const catalogPayload = JSON.stringify({ products }, null, 2);
   await uploadRelative("catalog.json", catalogPayload);
 
+  const projectionFile = path.join(appConfig.extractedDir, "projection.json");
+  const projection = await fs.readFile(projectionFile, "utf8").catch(() => undefined);
+  if (projection) {
+    await uploadRelative("projection.json", projection);
+    console.log(`projection.json → ${r2PublicUrl("projection.json") ?? r2ObjectKey("projection.json")}`);
+  } else {
+    console.warn("Warning: no projection.json. Run npm run index:projection for shape-focused search.");
+  }
+
   const manifest = await readManifestFile();
   if (!manifest) {
     console.warn(

@@ -77,6 +77,12 @@ export async function validateSearchImage(input: {
     height = meta.height ?? height;
   }
 
+  if (meta.hasAlpha) {
+    // Catalog photos are opaque; a transparent cut-out would otherwise be read
+    // with an arbitrary (often black) background and skew colour similarity.
+    pipeline = pipeline.flatten({ background: "#ffffff" });
+  }
+
   const outputMime: ValidatedImage["mimeType"] =
     mime === "image/png" ? "image/png" : "image/jpeg";
   // Gemini accepts JPEG/PNG only; HEIC/WebP from phone camera are normalized to JPEG.
