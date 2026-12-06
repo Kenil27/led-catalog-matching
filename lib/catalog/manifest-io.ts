@@ -41,3 +41,16 @@ export async function bootstrapManifestFromCatalogJson(options?: {
   const written = await writeManifestFile(manifest);
   return { manifest, path: written };
 }
+
+/** Update catalogs.json after ingest (merge manual fields; refresh counts + ingestedAt). */
+export async function syncManifestAfterIngest(touchCatalogFileId: string): Promise<string> {
+  const catalogFile = path.join(appConfig.extractedDir, "catalog.json");
+  const raw = JSON.parse(await fs.readFile(catalogFile, "utf8")) as { products?: CatalogRecord[] };
+  const products = raw.products ?? [];
+  const previous = await readManifestFile();
+  const manifest = buildManifestFromProducts(products, {
+    previous: previous?.catalogs,
+    touchIngestedAtFor: new Set([touchCatalogFileId]),
+  });
+  return writeManifestFile(manifest);
+}

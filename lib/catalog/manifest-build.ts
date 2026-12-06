@@ -23,10 +23,13 @@ export function buildManifestEntriesFromProducts(
     defaultStatus?: CatalogManifestEntry["status"];
     ingestedAt?: string;
     previous?: CatalogManifestEntry[];
+    /** Refresh ingestedAt for these catalogs (e.g. after single-PDF re-ingest). */
+    touchIngestedAtFor?: Set<string>;
   },
 ): CatalogManifestEntry[] {
   const defaultStatus = options?.defaultStatus ?? "live";
-  const ingestedAt = options?.ingestedAt ?? new Date().toISOString();
+  const defaultIngestedAt = options?.ingestedAt ?? new Date().toISOString();
+  const touch = options?.touchIngestedAtFor ?? new Set<string>();
   const previousById = new Map(
     (options?.previous ?? []).map((entry) => [entry.catalogFileId, entry]),
   );
@@ -49,13 +52,15 @@ export function buildManifestEntriesFromProducts(
     for (const product of group) {
       imageCount += product.images?.length ?? 0;
     }
+    const ingestedAt =
+      touch.has(catalogFileId) ? new Date().toISOString() : (prior?.ingestedAt ?? defaultIngestedAt);
     entries.push({
       catalogFileId,
       catalogFileName,
       displayName: prior?.displayName ?? displayNameFromFileName(catalogFileName),
       templateId: prior?.templateId ?? templateIdForFileName(catalogFileName),
       status: prior?.status ?? defaultStatus,
-      ingestedAt: prior?.ingestedAt ?? ingestedAt,
+      ingestedAt,
       productCount: group.length,
       imageCount,
       notes: prior?.notes,

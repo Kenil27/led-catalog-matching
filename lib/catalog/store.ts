@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assetKeyFromImagePath, publicAssetUrl } from "@/lib/catalog/asset-path";
-import { blobCatalogPathname, readBlobText, usesPrivateBlobCatalog } from "@/lib/catalog/blob-storage";
+import { readCatalogObjectText, usesPrivateR2Catalog } from "@/lib/catalog/object-storage";
 import { appConfig } from "@/lib/config";
 import type { CatalogProduct, CatalogProductImage } from "@/lib/ingest/core/types";
 
@@ -63,9 +63,11 @@ async function loadCatalogFromSource(): Promise<void> {
     }
     const parsed = (await response.json()) as { products?: CatalogRecord[] };
     records = parsed.products ?? [];
-  } else if (usesPrivateBlobCatalog()) {
-    source = blobCatalogPathname("catalog.json");
-    const parsed = JSON.parse(await readBlobText(source)) as { products?: CatalogRecord[] };
+  } else if (usesPrivateR2Catalog()) {
+    source = "r2:catalog.json";
+    const parsed = JSON.parse(await readCatalogObjectText("catalog.json")) as {
+      products?: CatalogRecord[];
+    };
     records = parsed.products ?? [];
   } else {
     const dest = catalogPath();

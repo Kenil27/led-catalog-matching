@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { appConfig } from "@/lib/config";
-import { usesPrivateBlobCatalog } from "@/lib/catalog/blob-storage";
+import { usesPrivateR2Catalog } from "@/lib/catalog/object-storage";
+import { r2Configured } from "@/lib/storage/r2";
 import { ensureCatalogLoaded, loadCatalog, usesRemoteCatalogAssets } from "@/lib/catalog/store";
 import { getQdrantClient } from "@/lib/qdrant/collection";
 
@@ -18,9 +19,9 @@ export async function GET(): Promise<Response> {
     return NextResponse.json({
       ok: products > 0 && hasCollection,
       products,
-      catalogSource: appConfig.catalogJsonUrl ?? (usesPrivateBlobCatalog() ? "blob-private" : "local"),
-      remoteAssets: usesRemoteCatalogAssets() || usesPrivateBlobCatalog(),
-      blobAccess: appConfig.blobStoreAccess,
+      catalogSource: appConfig.catalogJsonUrl ?? (usesPrivateR2Catalog() ? "r2-private" : "local"),
+      remoteAssets: usesRemoteCatalogAssets() || usesPrivateR2Catalog(),
+      storage: r2Configured() ? "r2" : "local",
       qdrantCollection: appConfig.qdrantCollection,
       qdrantReady: hasCollection,
     });

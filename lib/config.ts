@@ -39,13 +39,6 @@ export function loadLocalEnvFile(): void {
 
 loadLocalEnvFile();
 
-export type BlobStoreAccess = "public" | "private";
-
-function blobStoreAccess(): BlobStoreAccess {
-  const raw = (process.env.BLOB_STORE_ACCESS ?? "public").toLowerCase();
-  return raw === "private" ? "private" : "public";
-}
-
 export const appConfig = {
   geminiApiKey: process.env.GEMINI_API_KEY ?? "",
   embeddingModel: process.env.EMBEDDING_MODEL ?? "gemini-embedding-2",
@@ -59,11 +52,17 @@ export const appConfig = {
   catalogJsonUrl: process.env.CATALOG_JSON_URL?.trim() || undefined,
   /** Registry of PDF catalogs (catalogs.json). Falls back to sibling of CATALOG_JSON_URL. */
   catalogManifestUrl: process.env.CATALOG_MANIFEST_URL?.trim() || undefined,
-  /** Public CDN/Blob prefix, e.g. https://….blob.vercel-storage.com/led-catalog */
+  /** Public asset prefix, e.g. https://pub-….r2.dev/led-catalog */
   catalogAssetBaseUrl: process.env.CATALOG_ASSET_BASE_URL?.replace(/\/$/, "") || undefined,
-  blobReadWriteToken: process.env.BLOB_READ_WRITE_TOKEN?.trim() || undefined,
-  blobPrefix: process.env.BLOB_PREFIX?.replace(/^\/+|\/+$/g, "") || "led-catalog",
-  blobStoreAccess: blobStoreAccess(),
+  r2AccountId: process.env.R2_ACCOUNT_ID?.trim() || undefined,
+  r2AccessKeyId: process.env.R2_ACCESS_KEY_ID?.trim() || undefined,
+  r2SecretAccessKey: process.env.R2_SECRET_ACCESS_KEY?.trim() || undefined,
+  r2BucketName: process.env.R2_BUCKET_NAME?.trim() || undefined,
+  /** Override S3 endpoint, e.g. https://<account_id>.eu.r2.cloudflarestorage.com */
+  r2Endpoint: process.env.R2_ENDPOINT?.replace(/\/$/, "") || undefined,
+  r2Prefix: process.env.R2_PREFIX?.replace(/^\/+|\/+$/g, "") || "led-catalog",
+  /** Public HTTPS base through the catalog prefix (R2 public bucket / custom domain). */
+  r2PublicBaseUrl: process.env.R2_PUBLIC_BASE_URL?.replace(/\/$/, "") || undefined,
   maxUploadBytes: readPositiveInt(process.env.MAX_UPLOAD_BYTES, 10 * 1024 * 1024),
   maxUploadDimension: readPositiveInt(process.env.MAX_UPLOAD_DIMENSION, 8192),
   minUploadDimension: readPositiveInt(process.env.MIN_UPLOAD_DIMENSION, 64),

@@ -51,11 +51,48 @@ Ingest calls Gemini **once per new image** (content-hash skip avoids re-embeddin
 **Recommended:**
 
 1. Finish **Phase 1** — bootstrap + publish `catalogs.json` for the existing 5 PDFs (no new embeds).
-2. Implement **Phase 2** — `ingest` **one PDF at a time**, then bootstrap `--merge`, publish.
-3. Add new PDFs in **batches** (e.g. 3–5 catalogs per day) until you see `embeddingsGenerated` in ingest logs stay under your daily cap, or upgrade Gemini billing.
-4. Use **`npm run ingest:catalog`** only after Phase 2 supports `--pdf`; until then, add PDFs gradually to the folder and monitor `embeddingsGenerated` on each run.
+2. Add each new PDF with **`npm run ingest:catalog -- --pdf "…"`**, then `publish:assets`.
+3. Add new PDFs in **batches** (e.g. 3–5 catalogs per day) until `embeddingsGenerated` in the ingest log stays under your daily cap, or upgrade Gemini billing.
 
-**Safe order for bulk PDFs:** provide files when Phase 2 single-PDF ingest is ready; ingest **one catalog → verify Qdrant + search → next catalog**.
+**Safe order for bulk PDFs:** ingest **one catalog → verify search → publish → next catalog**.
+
+---
+
+## Phase 2 — Ingest one PDF (merge)
+
+Add **one** new or updated catalog without re-extracting every PDF in the folder.
+
+```bash
+# Put the PDF in data/catalogs/ (or pass a path)
+npm run ingest:catalog -- --pdf "New Catalog 2026.pdf"
+# or stem only:
+npm run ingest:catalog -- --pdf new-catalog-2026
+
+npm run publish:assets
+```
+
+What happens:
+
+1. Extract + normalize **only** that PDF.
+2. **Replace** rows in `catalog.json` with the same `catalogFileId`; other catalogs unchanged.
+3. Embed **only images from this PDF** (hash skip for unchanged bytes).
+4. Update `catalogs.json` counts + `ingestedAt` for that catalog (`--merge` preserves displayName/status/notes).
+
+**Full folder re-ingest** (all PDFs in `data/catalogs/`, rebuild entire catalog):
+
+```bash
+npm run ingest:catalog
+npm run catalogs:bootstrap -- --merge
+npm run publish:assets
+```
+
+Use single-PDF mode when adding catalog #6+ to avoid redundant extract work and to control Gemini embed batch size.
+
+### Image-only PDFs (no text layer)
+
+Filenames matching **`price list`** or **`philomina`** use **`philomina-2026`**: grid price-list pages, product codes like `7-089-12xE14`, one image per SKU.
+
+Filenames matching **`beluga`**, **`table lamp`**, or **`visual catalog`** use the **`visual-catalog`** template: one product per page (cover skipped), specs from images only. Item codes are page labels (`P2`, `P3`, …) until OCR or manual metadata is added.
 
 ---
 
@@ -63,7 +100,7 @@ Ingest calls Gemini **once per new image** (content-hash skip avoids re-embeddin
 
 | Phase | Focus |
 | --- | --- |
-| **1** (now) | `catalogs.json`, bootstrap, publish, `GET /api/catalogs` |
+| **1** | `catalogs.json`, bootstrap, publish, `GET /api/catalogs` |
 | **2** | Ingest one PDF + merge products + update manifest |
 | **3** | Soft delete: `status: disabled` + Qdrant filter |
 | **4** | `/admin` UI (single admin) |
