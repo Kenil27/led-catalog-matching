@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { NextResponse } from "next/server";
-import { blobCatalogPathname, readBlobBytes, usesPrivateBlobCatalog } from "@/lib/catalog/blob-storage";
+import { readCatalogObjectBytes, usesPrivateR2Catalog } from "@/lib/catalog/object-storage";
 import {
   catalogMediaUrl,
   ensureCatalogLoaded,
@@ -43,10 +43,9 @@ export async function GET(
     });
   }
 
-  if (usesPrivateBlobCatalog()) {
+  if (usesPrivateR2Catalog()) {
     try {
-      const pathname = blobCatalogPathname(imageAssetKey(found.image));
-      const { bytes, contentType } = await readBlobBytes(pathname);
+      const { bytes, contentType } = await readCatalogObjectBytes(imageAssetKey(found.image));
       return new Response(new Uint8Array(bytes), {
         headers: {
           "Content-Type": contentType,

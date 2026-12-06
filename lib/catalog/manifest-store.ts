@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { blobCatalogPathname, readBlobText, usesPrivateBlobCatalog } from "@/lib/catalog/blob-storage";
+import { readCatalogObjectText, usesPrivateR2Catalog } from "@/lib/catalog/object-storage";
 import type { CatalogManifest, PublicCatalogManifest } from "@/lib/catalog/manifest-types";
 import { appConfig } from "@/lib/config";
 
@@ -45,9 +45,9 @@ async function loadManifestFromSource(): Promise<void> {
       throw new Error(`Failed to fetch catalog manifest (${response.status}): ${source}`);
     }
     raw = await response.json();
-  } else if (usesPrivateBlobCatalog()) {
-    source = blobCatalogPathname("catalogs.json");
-    raw = JSON.parse(await readBlobText(source));
+  } else if (usesPrivateR2Catalog()) {
+    source = "r2:catalogs.json";
+    raw = JSON.parse(await readCatalogObjectText("catalogs.json"));
   } else {
     const dest = manifestPath();
     if (!fs.existsSync(dest)) {

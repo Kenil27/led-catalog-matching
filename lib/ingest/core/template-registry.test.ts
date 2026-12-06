@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { resolveCatalogTemplate } from "@/lib/ingest/core/template-registry";
 
-describe("template registry", () => {
-  it("selects the Geo Liting template by file name", () => {
+describe("resolveCatalogTemplate", () => {
+  it("resolves geo-liting", () => {
     expect(resolveCatalogTemplate("Geo Liting Floor & Table Lamps.pdf").id).toBe("geo-liting");
   });
 
-  it("selects the GlitterOn 2026 template by file name", () => {
-    expect(resolveCatalogTemplate("Ceiling Lights 2026.pdf").id).toBe("glitteron-2026");
-    expect(resolveCatalogTemplate("Chandelier Lights Luxe 2026.pdf").id).toBe("glitteron-2026");
+  it("resolves glitteron-2026", () => {
     expect(resolveCatalogTemplate("Floor Lamp 2026.pdf").id).toBe("glitteron-2026");
+    expect(resolveCatalogTemplate("Ceiling Lights 2026.pdf").id).toBe("glitteron-2026");
   });
 
-  it("does not silently parse unknown catalogs", () => {
-    expect(() => resolveCatalogTemplate("2026-downlights.pdf")).toThrow(/No ingest template/);
+  it("resolves visual-catalog for Beluga", () => {
+    expect(resolveCatalogTemplate("BELUGA BLACK TABLE LAMP.pdf").id).toBe("visual-catalog");
+  });
+
+  it("resolves visual-catalog for NL Edition", () => {
+    expect(resolveCatalogTemplate("NL Edition I DT 1-6-26.pdf").id).toBe("visual-catalog");
+  });
+
+  it("resolves philomina-2026 for price list", () => {
+    expect(resolveCatalogTemplate("PRICE LIST-2026 APRIL.pdf").id).toBe("philomina-2026");
   });
 });

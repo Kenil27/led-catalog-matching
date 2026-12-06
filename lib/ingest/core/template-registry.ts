@@ -1,14 +1,21 @@
 import { geoLitingTemplate } from "@/lib/ingest/templates/geo-liting";
 import { glitteron2026Template } from "@/lib/ingest/templates/glitteron-2026";
+import { philomina2026Template } from "@/lib/ingest/templates/philomina-2026";
+import { visualCatalogTemplate } from "@/lib/ingest/templates/visual-catalog";
 import type { CatalogTemplate } from "@/lib/ingest/core/types";
 
-const TEMPLATES: CatalogTemplate[] = [geoLitingTemplate, glitteron2026Template];
+const TEMPLATES: CatalogTemplate[] = [
+  geoLitingTemplate,
+  glitteron2026Template,
+  philomina2026Template,
+  visualCatalogTemplate,
+];
 
 export function resolveCatalogTemplate(fileName: string): CatalogTemplate {
   const match = TEMPLATES.find((template) => template.matches(fileName));
   if (!match) {
     throw new Error(
-      `No ingest template registered for "${fileName}". Supported: Geo Liting floor/table, GlitterOn 2026 ceiling/chandelier/floor.`,
+      `No ingest template registered for "${fileName}". Supported: Geo Liting, GlitterOn 2026, Philomina price list, visual/image-only (e.g. Beluga).`,
     );
   }
   return match;

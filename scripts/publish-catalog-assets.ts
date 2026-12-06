@@ -1,34 +1,74 @@
 /**
- * Upload catalog.json + product images to Vercel Blob for production.
- * Requires BLOB_READ_WRITE_TOKEN (Vercel dashboard → Storage → Blob).
+ * Upload catalog.json, product images, catalogs.json, and source PDFs to Cloudflare R2.
  *
- * Set BLOB_STORE_ACCESS=private if the store is private (default: public).
+ * Requires R2 API credentials + R2_PUBLIC_BASE_URL for public production URLs.
  */
 import fs from "node:fs/promises";
 import path from "node:path";
-import { put } from "@vercel/blob";
 import { assetKeyFromImagePath } from "@/lib/catalog/asset-path";
-import { appConfig, loadLocalEnvFile } from "@/lib/config";
 import { readManifestFile } from "@/lib/catalog/manifest-io";
 import type { CatalogRecord } from "@/lib/catalog/store";
+import { appConfig, loadLocalEnvFile } from "@/lib/config";
+import {
+  joinObjectKey,
+  r2Configured,
+  r2ObjectKey,
+  r2PublicAssetBaseUrl,
+  r2PublicUrl,
+  r2PutObject,
+} from "@/lib/storage/r2";
 
 loadLocalEnvFile();
 
-const PREFIX = (process.env.BLOB_PREFIX ?? appConfig.blobPrefix).replace(/^\/+|\/+$/g, "");
-const ACCESS = appConfig.blobStoreAccess;
+function contentTypeForKey(key: string): string {
+  const lower = key.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".json")) return "application/json";
+  return "image/jpeg";
+}
 
-const PUT_OPTS = {
-  access: ACCESS,
-  addRandomSuffix: false,
-  allowOverwrite: true,
-} as const;
+async function uploadRelative(relativePath: string, body: Buffer | string): Promise<void> {
+  const key = r2ObjectKey(relativePath);
+  await r2PutObject({ key, body, contentType: contentTypeForKey(relativePath) });
+}
+
+async function uploadPdfs(): Promise<number> {
+  const dir = path.resolve(appConfig.catalogPdfDir);
+  let entries: string[];
+  try {
+    entries = await fs.readdir(dir);
+  } catch {
+    return 0;
+  }
+  const pdfs = entries.filter((name) => name.toLowerCase().endsWith(".pdf")).sort();
+  let count = 0;
+  for (const name of pdfs) {
+    const bytes = await fs.readFile(path.join(dir, name));
+    await uploadRelative(`catalogs/pdfs/${name}`, bytes);
+    count += 1;
+    console.log(`pdf → ${joinObjectKey(appConfig.r2Prefix, `catalogs/pdfs/${name}`)}`);
+  }
+  return count;
+}
 
 async function main(): Promise<void> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) {
-    throw new Error("BLOB_READ_WRITE_TOKEN is required. Create a Blob store in Vercel and copy the token.");
+  if (!r2Configured()) {
+    throw new Error(
+      "R2 is not configured. Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME in .env",
+    );
   }
 
-  console.log(`Blob store access mode: ${ACCESS}`);
+  const skipPdfs = process.argv.includes("--no-pdfs");
+  const publicBase = appConfig.r2PublicBaseUrl;
+
+  console.log(`R2 bucket: ${appConfig.r2BucketName}, prefix: ${appConfig.r2Prefix}`);
+  if (!publicBase) {
+    console.warn(
+      "Warning: R2_PUBLIC_BASE_URL is not set. Objects upload to R2 but hints will not include public CATALOG_* URLs.",
+    );
+  }
 
   const catalogFile = path.join(appConfig.extractedDir, "catalog.json");
   const raw = JSON.parse(await fs.readFile(catalogFile, "utf8")) as { products: CatalogRecord[] };
@@ -38,28 +78,20 @@ async function main(): Promise<void> {
   }
 
   let uploaded = 0;
-  let assetBaseUrl: string | undefined;
   const seen = new Set<string>();
 
   for (const product of products) {
     for (const image of product.images) {
-      const key = image.assetKey ?? assetKeyFromImagePath(image.imagePath);
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const assetKey = image.assetKey ?? assetKeyFromImagePath(image.imagePath);
+      if (seen.has(assetKey)) continue;
+      seen.add(assetKey);
 
       const filePath = path.isAbsolute(image.imagePath)
         ? image.imagePath
         : path.join(process.cwd(), image.imagePath);
       const bytes = await fs.readFile(filePath);
-      const blobPath = `${PREFIX}/${key}`;
-      const result = await put(blobPath, bytes, {
-        ...PUT_OPTS,
-        contentType: key.endsWith(".png") ? "image/png" : "image/jpeg",
-      });
-      if (ACCESS === "public" && !assetBaseUrl) {
-        assetBaseUrl = result.url.slice(0, result.url.length - `/${key}`.length);
-      }
-      image.assetKey = key;
+      await uploadRelative(assetKey, bytes);
+      image.assetKey = assetKey;
       uploaded += 1;
       if (uploaded % 25 === 0) {
         console.log(`uploaded ${uploaded} images…`);
@@ -68,10 +100,16 @@ async function main(): Promise<void> {
   }
 
   const catalogPayload = JSON.stringify({ products }, null, 2);
-  const catalogBlob = await put(`${PREFIX}/catalog.json`, catalogPayload, {
-    ...PUT_OPTS,
-    contentType: "application/json",
-  });
+  await uploadRelative("catalog.json", catalogPayload);
+
+  const projectionFile = path.join(appConfig.extractedDir, "projection.json");
+  const projection = await fs.readFile(projectionFile, "utf8").catch(() => undefined);
+  if (projection) {
+    await uploadRelative("projection.json", projection);
+    console.log(`projection.json → ${r2PublicUrl("projection.json") ?? r2ObjectKey("projection.json")}`);
+  } else {
+    console.warn("Warning: no projection.json. Run npm run index:projection for shape-focused search.");
+  }
 
   const manifest = await readManifestFile();
   if (!manifest) {
@@ -79,46 +117,45 @@ async function main(): Promise<void> {
       "Warning: data/extracted/catalogs.json missing. Run npm run catalogs:bootstrap before publish.",
     );
   } else {
-    const manifestBlob = await put(`${PREFIX}/catalogs.json`, JSON.stringify(manifest, null, 2), {
-      ...PUT_OPTS,
-      contentType: "application/json",
-    });
-    console.log(`catalogs.json → ${manifestBlob.url}`);
+    await uploadRelative("catalogs.json", JSON.stringify(manifest, null, 2));
+    console.log(`catalogs.json → ${r2PublicUrl("catalogs.json") ?? r2ObjectKey("catalogs.json")}`);
   }
 
+  const pdfCount = skipPdfs ? 0 : await uploadPdfs();
+
+  const catalogJsonUrl = r2PublicUrl("catalog.json");
+  const manifestUrl = r2PublicUrl("catalogs.json");
+  const assetBaseUrl = r2PublicAssetBaseUrl();
+
   const deployHints = path.join(appConfig.extractedDir, "vercel-env.hints.txt");
-  const shared = [
+  const lines = [
     "# Set these in Vercel → Project → Settings → Environment Variables",
-    `BLOB_STORE_ACCESS=${ACCESS}`,
-    `BLOB_PREFIX=${PREFIX}`,
-    "BLOB_READ_WRITE_TOKEN=<same token you used locally — required on Vercel for private stores>",
+    ...(catalogJsonUrl ? [`CATALOG_JSON_URL=${catalogJsonUrl}`] : ["# CATALOG_JSON_URL=<R2 public URL>/catalog.json"]),
+    ...(manifestUrl
+      ? [`CATALOG_MANIFEST_URL=${manifestUrl}`]
+      : ["# CATALOG_MANIFEST_URL=<R2 public URL>/catalogs.json"]),
+    ...(assetBaseUrl
+      ? [`CATALOG_ASSET_BASE_URL=${assetBaseUrl}`]
+      : ["# CATALOG_ASSET_BASE_URL=<R2 public URL without trailing slash>"]),
+    "",
+    "# R2 (server-side private reads only if CATALOG_JSON_URL is unset)",
+    "R2_ACCOUNT_ID=<Cloudflare account id>",
+    "R2_ACCESS_KEY_ID=<R2 API token access key>",
+    "R2_SECRET_ACCESS_KEY=<R2 API token secret>",
+    `R2_BUCKET_NAME=${appConfig.r2BucketName}`,
+    `R2_PREFIX=${appConfig.r2Prefix}`,
+    `R2_PUBLIC_BASE_URL=${publicBase ?? "https://pub-XXXX.r2.dev/led-catalog"}`,
+    "",
     "QDRANT_URL=<from Qdrant Cloud cluster>",
     "QDRANT_API_KEY=<from Qdrant Cloud>",
     "GEMINI_API_KEY=<your key>",
     `QDRANT_COLLECTION=${appConfig.qdrantCollection}`,
     "",
-    `# Uploaded ${uploaded} unique images, ${products.length} products.`,
+    `# Uploaded ${uploaded} images, ${products.length} products, ${pdfCount} PDF(s).`,
   ];
 
-  const hints =
-    ACCESS === "public"
-      ? [
-          ...shared.slice(0, 1),
-          `CATALOG_JSON_URL=${catalogBlob.url}`,
-          `CATALOG_MANIFEST_URL=${catalogBlob.url.replace(/\/catalog\.json$/, "/catalogs.json")}`,
-          `CATALOG_ASSET_BASE_URL=${assetBaseUrl ?? `https://<blob-host>/${PREFIX}`}`,
-          ...shared.slice(1),
-        ].join("\n")
-      : [
-          ...shared.slice(0, 1),
-          "# Private store: do NOT set CATALOG_JSON_URL / CATALOG_ASSET_BASE_URL.",
-          "# The app loads catalog.json and images from Blob using the token + prefix above.",
-          ...shared.slice(1),
-        ].join("\n");
-
-  await fs.writeFile(deployHints, hints);
-
-  console.log(hints);
+  await fs.writeFile(deployHints, lines.join("\n"));
+  console.log(lines.join("\n"));
   console.log(`\nWrote ${deployHints}`);
 }
 

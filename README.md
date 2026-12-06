@@ -16,17 +16,18 @@ Put PDFs in `data/catalogs/` (gitignored), then:
 
 ```bash
 npm run ingest:catalog
+npm run index:projection   # shape-focused search space (no Gemini calls)
 npm run dev
 ```
 
 Open `http://localhost:3000` for the customer UI, or `POST /api/search` with multipart `image`.
 
-## Production (Vercel + Qdrant Cloud + Blob)
+## Production (Vercel + Qdrant Cloud + R2)
 
 See **[docs/deploy-vercel.md](docs/deploy-vercel.md)** for the full checklist:
 
 1. Ingest locally with `QDRANT_URL` pointing at **Qdrant Cloud**
-2. `npm run publish:assets` → Vercel Blob (`BLOB_READ_WRITE_TOKEN`)
+2. `npm run index:projection`, then `npm run publish:assets` → **Cloudflare R2** (`R2_*` in `.env`)
 3. Deploy to Vercel with `CATALOG_JSON_URL`, `CATALOG_ASSET_BASE_URL`, and API keys
 
 Smoke test: `GET /api/health`
@@ -35,7 +36,9 @@ Smoke test: `GET /api/health`
 
 | Command                    | Purpose                                                  |
 | -------------------------- | -------------------------------------------------------- |
-| `npm run ingest:catalog`   | Extract PDFs, embed, upsert Qdrant, write `catalog.json` |
+| `npm run ingest:catalog`   | Ingest all PDFs in `data/catalogs/` |
+| `npm run ingest:catalog -- --pdf "Name.pdf"` | Ingest one PDF and merge into existing catalog |
+| `npm run index:projection` | Learn colour/background-robust projection; write projected Qdrant collection + `projection.json` |
 | `npm run catalogs:bootstrap` | Build `catalogs.json` registry from `catalog.json`     |
-| `npm run publish:assets`   | Upload images + catalog + manifest to Vercel Blob        |
+| `npm run publish:assets`   | Upload images + JSON + PDFs to Cloudflare R2             |
 | `npm run evaluate:holdout` | Catalog holdout retrieval metrics                        |

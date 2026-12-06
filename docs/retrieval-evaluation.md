@@ -1,5 +1,39 @@
 # Retrieval evaluation
 
+## 2026-12-06 — shape-focused projection (WCCN + PCA)
+
+**Problem reported:** results follow the uploaded photo's colour, and some uploads do not find the product even though it is indexed.
+
+**Diagnosis (live index, 1,343 vectors):**
+
+- Exact catalog files do match (cosine ≈ 0.98–1.00, rank 1). Crops, page screenshots and phone-style copies of catalog photos also rank 1 in most cases.
+- Raw Gemini embeddings are dominated by colour/lighting/background. A grayscale or warm-tinted copy of a lifestyle photo found its product at top-1 only 1–2 / 16 times.
+- Raw scores are compressed: unrelated photos score ~0.70–0.77, so the 0.60 relevance gate showed results for 14 / 14 random photos.
+- 27 catalog images are shared by 2–5 products (colourways). Qdrant keeps one point per image hash, so only one product could ever be returned for those photos.
+
+**Fix:** `npm run index:projection` learns a linear map from pairs of photos of the same product (studio vs lifestyle): within-product variation (colour, light, room) is whitened away (WCCN, λ = 0.01), then PCA keeps 128 dims. Catalog vectors are projected into a new Qdrant collection; queries are projected at search time (one 768×128 multiply). Shared photos now expand to every product that uses them.
+
+| Lifestyle → studio holdout (313 cases) | Top-1 | Top-3 | Top-5 |
+| --- | --- | --- | --- |
+| Raw embeddings (before) | 40.9% | 62.9% | 67.1% |
+| Projected, **5-fold cross-validated by product** | **77.3%** | **93.3%** | **95.8%** |
+
+The cross-validated row is the honest one: the projection was fitted without the test products. `npm run evaluate:holdout` on a projection fitted on everything reports ~96% top-1 and overstates accuracy.
+
+| Live Gemini probes (16 products each) | Raw top-1 | Projected top-1 |
+| --- | --- | --- |
+| Grayscale copy | 1 | 14 |
+| Warm tint + darker | 2 | 14 |
+| Rotated, blurred, phone-sized | 5 | 14 |
+| Hue rotated 120° (gold → green) | 2 | 6 |
+| Unrelated photos shown results | 14 / 14 | 0 / 14 |
+
+Projected thresholds (`PROJECTED_SCORE_PROFILE`): unrelated photos topped out at 0.39, recoloured catalog photos scored 0.51–0.90. Re-check these once real customer photos are labelled.
+
+---
+
+## 2026-09-26 — raw embeddings
+
 Date: 2026-09-26
 
 Match levels used by `/api/search` are uncalibrated Phase 1 buckets (`high >= 0.75`, `possible >= 0.60`, else `low`). They are not probabilities.

@@ -1,10 +1,21 @@
-import { ensureCatalogLoaded, getCatalogProduct } from "@/lib/catalog/store";
+import {
+  ensureCatalogLoaded,
+  getCatalogImage,
+  getCatalogImagesByContentHash,
+  getCatalogProduct,
+} from "@/lib/catalog/store";
 import { appConfig } from "@/lib/config";
 import type { EmbeddingProvider } from "@/lib/embeddings/types";
 import { getQdrantClient } from "@/lib/qdrant/collection";
 import { payloadFromUnknown } from "@/lib/qdrant/payload";
 import { aggregateBestPerProduct } from "@/lib/search/aggregate";
-import { matchLevelFromScore, type MatchLevel } from "@/lib/search/match-level";
+import {
+  matchLevelFromScore,
+  PROJECTED_SCORE_PROFILE,
+  RAW_SCORE_PROFILE,
+  type MatchLevel,
+} from "@/lib/search/match-level";
+import { getSearchProjection, isUsableProjection, projectVector } from "@/lib/search/projection";
 import { applyRelevanceGate } from "@/lib/search/relevance-gate";
 
 export type SearchProductResult = {
@@ -35,6 +46,8 @@ export type SearchResponse = {
     latencyMs: number;
     imageHitsConsidered: number;
     matchLevelNote: string;
+    /** "projected" = shape-focused WCCN space; "raw" = plain Gemini cosine. */
+    vectorSpace: "raw" | "projected";
     topSimilarityScore?: number;
     relevanceRejected?: boolean;
     relevanceMessage?: string;
@@ -65,25 +78,41 @@ export async function searchProducts(input: {
   if (!vector) {
     throw new Error("searchProducts requires queryVector or imageBytes + embeddingProvider.");
   }
+  const embeddingModel = input.embeddingProvider?.modelId ?? appConfig.embeddingModel;
+  const projection = await getSearchProjection();
+  const useProjection = projection && isUsableProjection(projection, vector, embeddingModel);
+  const profile = useProjection ? PROJECTED_SCORE_PROFILE : RAW_SCORE_PROFILE;
   const qdrant = getQdrantClient();
-  const response = await qdrant.query(appConfig.qdrantCollection, {
-    query: vector,
-    limit: Math.max(limit * 4, 20),
+  const response = await qdrant.query(useProjection ? projection.collection : appConfig.qdrantCollection, {
+    query: useProjection ? projectVector(projection, vector) : vector,
+    limit: Math.max(limit * 4, 40),
     with_payload: true,
   });
 
   const exclude = new Set(input.excludeImageIds ?? []);
+  const excludeHashes = new Set(
+    [...exclude].flatMap((imageId) => getCatalogImage(imageId)?.image.contentHash ?? []),
+  );
   const hits = response.points.flatMap((point) => {
     const payload = payloadFromUnknown(
       (point.payload ?? undefined) as Record<string, unknown> | undefined,
     );
-    if (exclude.has(payload.imageId)) return [];
-    return [
-      {
-        ...payload,
-        similarityScore: point.score ?? 0,
-      },
-    ];
+    if (excludeHashes.has(payload.contentHash)) return [];
+    const similarityScore = point.score ?? 0;
+    // One Qdrant point per image hash, but several products may share that photo.
+    const owners = getCatalogImagesByContentHash(payload.contentHash);
+    const expanded =
+      owners.length > 0
+        ? owners.map(({ product, image }) => ({
+            ...payload,
+            productId: product.productId,
+            imageId: image.imageId,
+            view: image.view,
+            imagePath: image.imagePath,
+            similarityScore,
+          }))
+        : [{ ...payload, similarityScore }];
+    return expanded.filter((hit) => !exclude.has(hit.imageId));
   });
 
   const mapped = aggregateBestPerProduct(hits)
@@ -102,7 +131,7 @@ export async function searchProducts(input: {
         wattage: record?.wattage,
         category: record?.category ?? hit.category,
         similarityScore: hit.similarityScore,
-        matchLevel: matchLevelFromScore(hit.similarityScore),
+        matchLevel: matchLevelFromScore(hit.similarityScore, profile),
         matchedImageId: hit.matchedImageId,
         view: hit.view,
         imagePath: record?.images.find((image) => image.imageId === hit.matchedImageId)?.imagePath ?? hit.imagePath,
@@ -113,18 +142,18 @@ export async function searchProducts(input: {
 
   const useGate = input.applyRelevanceGate !== false;
   const gated = useGate
-    ? applyRelevanceGate(mapped, appConfig.searchMinSimilarity)
+    ? applyRelevanceGate(mapped, useProjection ? profile.minScore : appConfig.searchMinSimilarity, profile)
     : { results: mapped, rejected: false, topSimilarityScore: mapped[0]?.similarityScore ?? 0 };
 
   return {
     results: gated.results,
     meta: {
-      embeddingModel: input.embeddingProvider?.modelId ?? appConfig.embeddingModel,
+      embeddingModel,
+      vectorSpace: profile.name,
       vectorSize: vector.length,
       latencyMs: Date.now() - started,
       imageHitsConsidered: hits.length,
-      matchLevelNote:
-        "matchLevel is an uncalibrated Phase 1 retrieval bucket (high>=0.75, possible>=0.60, else low), not a probability.",
+      matchLevelNote: `matchLevel is an uncalibrated ${profile.name}-space bucket (high>=${profile.high}, possible>=${profile.possible}, else low), not a probability.`,
       topSimilarityScore: gated.topSimilarityScore,
       relevanceRejected: gated.rejected,
       relevanceMessage: gated.rejected

@@ -18,12 +18,12 @@ import { ensureCollection, getQdrantClient, listedIndexedHashKeys } from "@/lib/
 import { toPointPayload } from "@/lib/qdrant/payload";
 import { GEO_LITING_RULES } from "@/lib/ingest/templates/geo-liting/rules";
 
-function pythonBin(): string {
+export function pythonBin(): string {
   const venv = path.join(process.cwd(), ".venv", "bin", "python");
   return existsSync(venv) ? venv : "python3";
 }
 
-function runCommand(command: string, args: string[]): Promise<void> {
+export function runCommand(command: string, args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: "inherit" });
     child.on("error", reject);

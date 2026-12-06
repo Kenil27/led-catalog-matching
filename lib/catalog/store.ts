@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { assetKeyFromImagePath, publicAssetUrl } from "@/lib/catalog/asset-path";
-import { blobCatalogPathname, readBlobText, usesPrivateBlobCatalog } from "@/lib/catalog/blob-storage";
+import { readCatalogObjectText, usesPrivateR2Catalog } from "@/lib/catalog/object-storage";
 import { appConfig } from "@/lib/config";
 import type { CatalogProduct, CatalogProductImage } from "@/lib/ingest/core/types";
 
@@ -27,6 +27,8 @@ type CatalogIndex = {
   records: CatalogRecord[];
   byId: Map<string, CatalogRecord>;
   byImageId: Map<string, CatalogImageRef>;
+  /** Several products can share one photo (colourways); Qdrant keeps one point per hash. */
+  byContentHash: Map<string, CatalogImageRef[]>;
 };
 
 let catalogCache: CatalogIndex | undefined;
@@ -39,12 +41,17 @@ function catalogPath(): string {
 function buildIndex(records: CatalogRecord[], source: string): CatalogIndex {
   const byId = new Map(records.map((product) => [product.productId, product]));
   const byImageId = new Map<string, CatalogImageRef>();
+  const byContentHash = new Map<string, CatalogImageRef[]>();
   for (const product of records) {
     for (const image of product.images) {
-      byImageId.set(image.imageId, { product, image });
+      const ref = { product, image };
+      byImageId.set(image.imageId, ref);
+      const shared = byContentHash.get(image.contentHash) ?? [];
+      if (!shared.some((item) => item.product.productId === product.productId)) shared.push(ref);
+      byContentHash.set(image.contentHash, shared);
     }
   }
-  return { source, records, byId, byImageId };
+  return { source, records, byId, byImageId, byContentHash };
 }
 
 async function loadCatalogFromSource(): Promise<void> {
@@ -63,9 +70,11 @@ async function loadCatalogFromSource(): Promise<void> {
     }
     const parsed = (await response.json()) as { products?: CatalogRecord[] };
     records = parsed.products ?? [];
-  } else if (usesPrivateBlobCatalog()) {
-    source = blobCatalogPathname("catalog.json");
-    const parsed = JSON.parse(await readBlobText(source)) as { products?: CatalogRecord[] };
+  } else if (usesPrivateR2Catalog()) {
+    source = "r2:catalog.json";
+    const parsed = JSON.parse(await readCatalogObjectText("catalog.json")) as {
+      products?: CatalogRecord[];
+    };
     records = parsed.products ?? [];
   } else {
     const dest = catalogPath();
@@ -147,6 +156,11 @@ export function getCatalogProduct(productId: string): CatalogRecord | undefined 
 
 export function getCatalogImage(imageId: string): CatalogImageRef | undefined {
   return catalogIndex().byImageId.get(imageId);
+}
+
+/** Every product that uses this exact image (by content hash). */
+export function getCatalogImagesByContentHash(contentHash: string): CatalogImageRef[] {
+  return catalogIndex().byContentHash.get(contentHash) ?? [];
 }
 
 export function resolveCatalogMediaPath(imagePath: string): string | undefined {

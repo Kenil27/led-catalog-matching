@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "ingest:catalog": "tsx scripts/ingest-catalog.ts",
+    "index:projection": "tsx scripts/build-search-projection.ts",
     "catalogs:bootstrap": "tsx scripts/bootstrap-catalogs-manifest.ts",
     "publish:assets": "tsx scripts/publish-catalog-assets.ts",
     "evaluate:holdout": "tsx scripts/evaluate-holdout.ts"
@@ -24,7 +25,7 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "sharp": "^0.35.4",
-    "@vercel/blob": "^2.3.0"
+    "@aws-sdk/client-s3": "^3.893.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
