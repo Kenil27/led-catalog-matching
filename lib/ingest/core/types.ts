@@ -77,6 +77,8 @@ export type CatalogProductImage = {
   pageNumber: number;
   width: number;
   height: number;
+  /** PDF this photo came from, when it is attached to another catalog's product. */
+  sourceCatalogFileId?: string;
 };
 
 export type NormalizedCatalog = {
