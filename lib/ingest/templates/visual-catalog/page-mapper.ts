@@ -40,9 +40,14 @@ function pageItemNo(pageNumber: number): string {
   return `P${pageNumber}`;
 }
 
+/** Every NL code on the page, in reading order (NL pages often show 2–3 products). */
+export function inferVisualCatalogCodes(pageText: string): string[] {
+  return [...new Set((pageText.match(/\bNL\d{3,5}\b/gi) ?? []).map((code) => code.toUpperCase()))];
+}
+
 /** e.g. NL8601 from flattened catalog text (NL Edition PDFs). */
 export function inferVisualCatalogItemNo(pageText: string, pageNumber: number): string {
-  const nl = pageText.match(/\bNL\d{3,5}\b/i)?.[0]?.toUpperCase();
+  const nl = inferVisualCatalogCodes(pageText)[0];
   if (nl) return nl;
   const alt = pageText.match(/\b\d{4}\/\d+[A-Z]?\b/)?.[0];
   if (alt) return alt;
@@ -107,6 +112,8 @@ export async function mapVisualCatalogPage(input: {
   const category = inferVisualCatalogCategory(input.catalogFileName);
   const pageText = input.page.text ?? "";
   const itemNo = inferVisualCatalogItemNo(pageText, input.page.pageNumber);
+  // productId stays keyed on the first code so existing links keep working.
+  const codes = inferVisualCatalogCodes(pageText);
   const product: CatalogProduct = {
     productId: makeProductId({
       catalogStem: input.catalogStem,
@@ -114,9 +121,13 @@ export async function mapVisualCatalogPage(input: {
       itemNo,
     }),
     itemNo,
-    productName: itemNo.startsWith("P")
-      ? `${titleCaseStem(input.catalogStem)} · ${itemNo}`
-      : itemNo,
+    productName:
+      codes.length > 1
+        ? codes.join(" / ")
+        : itemNo.startsWith("P")
+          ? `${titleCaseStem(input.catalogStem)} · ${itemNo}`
+          : itemNo,
+    ...(codes.length > 0 ? { productCodes: codes } : {}),
     category,
     extras: [],
     catalogFileId: input.catalogFileId,
