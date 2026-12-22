@@ -92,7 +92,19 @@ Use single-PDF mode when adding catalog #6+ to avoid redundant extract work and 
 
 Filenames matching **`price list`** or **`philomina`** use **`philomina-2026`**: grid price-list pages, product codes like `7-089-12xE14`, one image per SKU.
 
-Filenames matching **`beluga`**, **`table lamp`**, or **`visual catalog`** use the **`visual-catalog`** template: one product per page (cover skipped), specs from images only. Item codes are page labels (`P2`, `P3`, …) until OCR or manual metadata is added.
+Filenames matching **`beluga ceiling lights`** or **`beluga hanging lights`** use **`beluga-2026`**: one lamp per flattened page (spec card + studio shot + room photo). Gemini vision reads the model number, finish, size, source, power and price, plus the photo boxes; readings are cached in `_raw/<stem>/vision/`. It defaults to `gemini-3.6-flash` (flash-lite skips spec fields on these pages); `CATALOG_VISION_MODEL` overrides it. Readings where the model leaked reasoning or looped are detected and re-read automatically.
+
+Other filenames matching **`beluga`**, **`table lamp`**, or **`visual catalog`** use the **`visual-catalog`** template: one product per page (cover skipped), specs from images only. Item codes are page labels (`P2`, `P3`, …) until OCR or manual metadata is added.
+
+**BELUGA HANGING LIGHTS** is ~312 pages (one vision call per product page). On the Gemini free tier, budget ~15–18 new pages per day (`CATALOG_VISION_MAX_NEW_PAGES=15`) and re-run until `_raw/beluga-hanging-lights/vision/` is full; cached readings do not use quota. Point `CATALOG_PDF_DIR` at your real `data/catalogs` folder if the workspace only symlinks `data/extracted`.
+
+```bash
+export CATALOG_PDF_DIR=/path/to/LED/data/catalogs
+CATALOG_VISION_MAX_NEW_PAGES=15 npm run ingest:catalog -- --pdf "BELUGA HANGING LIGHTS.pdf"
+npm run publish:assets
+```
+
+If ingest stops with a daily quota message, partial products are still merged; run the same command again after the quota resets.
 
 ---
 

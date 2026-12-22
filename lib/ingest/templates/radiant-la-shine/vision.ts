@@ -10,6 +10,9 @@ export type SpreadProduct = {
   material?: string;
   colour?: string;
   size?: string;
+  price?: string;
+  lamp?: string;
+  power?: string;
   box_2d: Box2d;
 };
 
@@ -24,8 +27,8 @@ export type SpreadReading = {
   rooms: SpreadRoom[];
 };
 
-function visionModel(): string {
-  return process.env.CATALOG_VISION_MODEL ?? "gemini-3.8-flash";
+function visionModel(fallback = "gemini-3.5-flash-lite"): string {
+  return process.env.CATALOG_VISION_MODEL ?? fallback;
 }
 
 const box = { type: Type.ARRAY, items: { type: Type.INTEGER } };
@@ -41,6 +44,9 @@ const SCHEMA = {
           material: { type: Type.STRING },
           colour: { type: Type.STRING },
           size: { type: Type.STRING },
+          price: { type: Type.STRING },
+          lamp: { type: Type.STRING },
+          power: { type: Type.STRING },
           box_2d: box,
         },
         required: ["code", "box_2d"],
@@ -91,19 +97,66 @@ export function sanitizeReading(raw: unknown): SpreadReading {
   return { products, rooms };
 }
 
+const MAX_FIELD_LENGTH = 100;
+/** Leaked reasoning tends to switch script mid-string (e.g. "17 INCH塑造 shape standard…"). */
+const FOREIGN_SCRIPT = /[\u0400-\u04ff\u0600-\u06ff\u3000-\u9fff\uac00-\ud7af]/;
+
+function textFields(reading: SpreadReading): string[] {
+  return [
+    ...reading.products.flatMap((p) => [p.code, p.material, p.colour, p.size, p.price, p.lamp, p.power]),
+    ...reading.rooms.map((r) => r.code),
+  ].filter((value): value is string => typeof value === "string");
+}
+
+/** Gemini occasionally loops or leaks its reasoning into a field; such readings are re-read. */
+export function isCorruptReading(reading: SpreadReading): boolean {
+  return textFields(reading).some((value) => value.length > MAX_FIELD_LENGTH || FOREIGN_SCRIPT.test(value));
+}
+
+function clip(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const cut = value.search(FOREIGN_SCRIPT);
+  return (cut >= 0 ? value.slice(0, cut) : value).slice(0, MAX_FIELD_LENGTH).trim() || undefined;
+}
+
+/** Last resort after repeated corrupt reads: keep the leading, sane part of each field. */
+export function clipReading(reading: SpreadReading): SpreadReading {
+  return {
+    products: reading.products.flatMap((p) => {
+      const code = clip(p.code);
+      return code
+        ? [{ ...p, code, material: clip(p.material), colour: clip(p.colour), size: clip(p.size), price: clip(p.price), lamp: clip(p.lamp), power: clip(p.power) }]
+        : [];
+    }),
+    rooms: reading.rooms.map((r) => ({ box_2d: r.box_2d, ...(clip(r.code) ? { code: clip(r.code) } : {}) })),
+  };
+}
+
 let client: GoogleGenAI | undefined;
 
-export async function readSpread(image: Buffer): Promise<SpreadReading> {
+/** Daily Gemini caps (e.g. free tier) cannot be fixed by short retries — fail fast instead. */
+export function isDailyVisionQuotaError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /per day|PerDay|GenerateRequestsPerDay/i.test(message);
+}
+
+function isRetryableVisionError(message: string): boolean {
+  if (isDailyVisionQuotaError(message)) return false;
+  return /429|RESOURCE_EXHAUSTED|unavailable|500|503|deadline|timeout|abort|fetch failed/i.test(message);
+}
+
+export async function readSpread(image: Buffer, prompt = PROMPT, model?: string): Promise<SpreadReading> {
   client ??= new GoogleGenAI({ apiKey: appConfig.geminiApiKey });
   let lastError: unknown;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  let corrupt: SpreadReading | undefined;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     try {
       const response = await client.models.generateContent({
-        model: visionModel(),
+        model: visionModel(model),
         contents: [
           {
             role: "user",
-            parts: [{ inlineData: { mimeType: "image/jpeg", data: image.toString("base64") } }, { text: PROMPT }],
+            parts: [{ inlineData: { mimeType: "image/jpeg", data: image.toString("base64") } }, { text: prompt }],
           },
         ],
         config: {
@@ -111,26 +164,47 @@ export async function readSpread(image: Buffer): Promise<SpreadReading> {
           responseSchema: SCHEMA,
           temperature: 0,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          httpOptions: { timeout: 120_000 },
         },
       });
-      return sanitizeReading(JSON.parse(response.text ?? "{}"));
+      let reading: SpreadReading;
+      try {
+        reading = sanitizeReading(JSON.parse(response.text ?? "{}"));
+      } catch {
+        continue; // truncated / runaway JSON: ask again
+      }
+      if (!isCorruptReading(reading)) return reading;
+      corrupt = reading;
+      if (attempt >= 2) break;
+      continue;
     } catch (error) {
       lastError = error;
       const message = error instanceof Error ? error.message : String(error);
-      if (!/429|RESOURCE_EXHAUSTED|unavailable|500|503|deadline/i.test(message)) break;
+      if (!isRetryableVisionError(message)) break;
       await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** attempt));
     }
   }
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  if (corrupt) {
+    console.warn("vision reading still corrupt after retries; keeping the clipped fields");
+    return clipReading(corrupt);
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError ?? "vision read failed"));
 }
 
 /** Cached per spread so re-ingest is free and readings can be hand-corrected. */
-export async function readSpreadCached(image: Buffer, cacheFile: string): Promise<SpreadReading> {
+export async function readSpreadCached(
+  image: Buffer,
+  cacheFile: string,
+  prompt = PROMPT,
+  model?: string,
+): Promise<SpreadReading> {
   try {
-    return sanitizeReading(JSON.parse(await fs.readFile(cacheFile, "utf8")));
+    const cached = sanitizeReading(JSON.parse(await fs.readFile(cacheFile, "utf8")));
+    if (!isCorruptReading(cached)) return cached;
   } catch {
-    const reading = await readSpread(image);
-    await fs.writeFile(cacheFile, JSON.stringify(reading, null, 2));
-    return reading;
+    // not cached yet
   }
+  const reading = await readSpread(image, prompt, model);
+  await fs.writeFile(cacheFile, JSON.stringify(reading, null, 2));
+  return reading;
 }
