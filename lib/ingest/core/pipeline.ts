@@ -9,6 +9,7 @@ import { hashKey, partitionByHash } from "@/lib/ingest/core/hash";
 import { catalogStemFromFileName, pointIdFromContentHash } from "@/lib/ingest/core/product-id";
 import { resolveCatalogTemplate } from "@/lib/ingest/core/template-registry";
 import type {
+  CatalogProduct,
   IngestRunStats,
   NormalizedCatalog,
   PageRender,
@@ -120,6 +121,8 @@ export function mergeNormalizedCatalogs(catalogs: NormalizedCatalog[]): Normaliz
 export async function indexNormalizedCatalog(
   catalog: NormalizedCatalog,
   embeddingProvider: EmbeddingProvider,
+  /** Products from other catalogs that incoming photos may be attached to. */
+  productLookup: CatalogProduct[] = [],
 ): Promise<IngestRunStats> {
   const stats: IngestRunStats = {
     ...catalog.stats,
@@ -139,7 +142,9 @@ export async function indexNormalizedCatalog(
   const { toEmbed, skipped } = partitionByHash(catalog.images, indexed, embeddingProvider.modelId);
   stats.duplicatesSkipped = skipped.length;
 
-  const productsById = new Map(catalog.products.map((product) => [product.productId, product]));
+  const productsById = new Map(
+    [...productLookup, ...catalog.products].map((product) => [product.productId, product]),
+  );
   for (const image of skipped) {
     const product = productsById.get(image.productId);
     if (!product) {

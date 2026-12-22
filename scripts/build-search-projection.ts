@@ -26,17 +26,36 @@ type IndexedPoint = {
   payload: Record<string, unknown>;
 };
 
+/** Qdrant Cloud occasionally stalls a request; retry instead of failing the whole build. */
+async function withRetry<T>(label: string, run: () => Promise<T>): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    try {
+      return await Promise.race([
+        run(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`${label} timed out`)), 60_000)),
+      ]);
+    } catch (error) {
+      lastError = error;
+      console.warn(`${label} failed (attempt ${attempt}): ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 async function readAllPoints(): Promise<IndexedPoint[]> {
   const qdrant = getQdrantClient();
   const points: IndexedPoint[] = [];
   let offset: string | number | Record<string, unknown> | null | undefined;
   do {
-    const page = await qdrant.scroll(appConfig.qdrantCollection, {
-      limit: 256,
-      offset,
-      with_payload: true,
-      with_vector: true,
-    });
+    const page = await withRetry("scroll", () =>
+      qdrant.scroll(appConfig.qdrantCollection, {
+        limit: 256,
+        offset,
+        with_payload: true,
+        with_vector: true,
+      }),
+    );
     for (const point of page.points) {
       if (!Array.isArray(point.vector) || typeof point.vector[0] !== "number") continue;
       points.push({ id: point.id, vector: point.vector as number[], payload: point.payload ?? {} });
@@ -103,14 +122,16 @@ async function main(): Promise<void> {
   await qdrant.createCollection(collection, { vectors: { size: projection.dims, distance: "Cosine" } });
   for (let start = 0; start < points.length; start += 256) {
     const batch = points.slice(start, start + 256);
-    await qdrant.upsert(collection, {
-      wait: true,
-      points: batch.map((point) => ({
-        id: point.id,
-        vector: projectVector(projection, point.vector),
-        payload: point.payload,
-      })),
-    });
+    await withRetry("upsert", () =>
+      qdrant.upsert(collection, {
+        wait: true,
+        points: batch.map((point) => ({
+          id: point.id,
+          vector: projectVector(projection, point.vector),
+          payload: point.payload,
+        })),
+      }),
+    );
   }
   console.log(`upserted ${points.length} projected vectors → ${collection}`);
 

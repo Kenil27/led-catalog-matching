@@ -11,6 +11,8 @@ export type CatalogImageRecord = {
   imagePath: string;
   contentHash: string;
   assetKey?: string;
+  /** Set when the photo comes from a different PDF than its product. */
+  sourceCatalogFileId?: string;
 };
 
 export type CatalogRecord = CatalogProduct & {
@@ -127,6 +129,7 @@ export function buildCatalogRecords(
       imagePath: image.imagePath,
       contentHash: image.contentHash,
       assetKey: assetKeyFromImagePath(image.imagePath),
+      ...(image.sourceCatalogFileId ? { sourceCatalogFileId: image.sourceCatalogFileId } : {}),
     });
     byProduct.set(image.productId, list);
   }

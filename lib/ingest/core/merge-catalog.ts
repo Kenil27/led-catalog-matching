@@ -26,6 +26,7 @@ export function catalogRecordsToNormalized(records: CatalogRecord[]): {
         pageNumber: product.pageNumber,
         width: 0,
         height: 0,
+        ...(image.sourceCatalogFileId ? { sourceCatalogFileId: image.sourceCatalogFileId } : {}),
       });
     }
   }
@@ -33,7 +34,10 @@ export function catalogRecordsToNormalized(records: CatalogRecord[]): {
 }
 
 export function incomingCatalogFileId(incoming: NormalizedCatalog): string {
-  const ids = new Set(incoming.products.map((product) => product.catalogFileId));
+  const ids = new Set([
+    ...incoming.products.map((product) => product.catalogFileId),
+    ...incoming.images.flatMap((image) => image.sourceCatalogFileId ?? []),
+  ]);
   if (ids.size !== 1) {
     throw new Error(
       `Expected one catalogFileId in ingest batch, got ${ids.size}: ${[...ids].join(", ")}`,
@@ -47,7 +51,7 @@ export function mergeIncomingCatalog(
   existing: { products: CatalogProduct[]; images: CatalogProductImage[] },
   incoming: NormalizedCatalog,
 ): NormalizedCatalog {
-  if (incoming.products.length === 0) {
+  if (incoming.products.length === 0 && incoming.images.length === 0) {
     throw new Error("Incoming catalog has no products.");
   }
   const replaceId = incomingCatalogFileId(incoming);
@@ -59,7 +63,13 @@ export function mergeIncomingCatalog(
     ...incoming.products,
   ];
   const images = [
-    ...existing.images.filter((image) => !removedProductIds.has(image.productId)),
+    // Photos belong to the PDF they came from: re-ingesting a catalog replaces its own
+    // photos (including ones attached to other catalogs' products) and keeps the rest.
+    ...existing.images.filter((image) =>
+      image.sourceCatalogFileId
+        ? image.sourceCatalogFileId !== replaceId
+        : !removedProductIds.has(image.productId),
+    ),
     ...incoming.images,
   ];
   return {

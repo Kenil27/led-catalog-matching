@@ -15,6 +15,11 @@ describe("resolveCatalogTemplate", () => {
     expect(resolveCatalogTemplate("BELUGA BLACK TABLE LAMP.pdf").id).toBe("visual-catalog");
   });
 
+  it("resolves beluga-2026 for Beluga Ceiling / Hanging Lights", () => {
+    expect(resolveCatalogTemplate("BELUGA CEILING LIGHTS.pdf").id).toBe("beluga-2026");
+    expect(resolveCatalogTemplate("BELUGA HANGING LIGHTS.pdf").id).toBe("beluga-2026");
+  });
+
   it("resolves visual-catalog for NL Edition", () => {
     expect(resolveCatalogTemplate("NL Edition I DT 1-6-26.pdf").id).toBe("visual-catalog");
   });
