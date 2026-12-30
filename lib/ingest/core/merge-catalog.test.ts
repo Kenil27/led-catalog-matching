@@ -68,3 +68,59 @@ describe("mergeIncomingCatalog", () => {
     expect(merged.images.map((i) => i.imageId)).toEqual(["keep-b-h1", "new-a-abc"]);
   });
 });
+
+describe("mergeIncomingCatalog with attached photos", () => {
+  const product = (productId: string, catalogFileId: string) => ({
+    productId,
+    itemNo: productId,
+    category: "unknown" as const,
+    extras: [],
+    catalogFileId,
+    catalogFileName: `${catalogFileId}.pdf`,
+    pageNumber: 1,
+  });
+  const image = (imageId: string, productId: string, sourceCatalogFileId?: string) => ({
+    imageId,
+    productId,
+    view: "studio" as const,
+    imagePath: `/${imageId}.jpg`,
+    mimeType: "image/jpeg",
+    contentHash: imageId,
+    pageNumber: 1,
+    width: 1,
+    height: 1,
+    ...(sourceCatalogFileId ? { sourceCatalogFileId } : {}),
+  });
+  const stats = {
+    totalPages: 1,
+    imagesDiscovered: 1,
+    imagesRejected: 0,
+    productsDiscovered: 1,
+    productImagesMapped: 1,
+    pagesRendered: 0,
+  };
+  const existing = {
+    products: [product("pl-1", "price-list"), product("ls-1", "la-shine")],
+    images: [image("pl-own", "pl-1"), image("ls-on-pl", "pl-1", "la-shine"), image("ls-own", "ls-1")],
+  };
+
+  it("keeps La Shine photos on Price List products when the Price List is re-ingested", async () => {
+    const { mergeIncomingCatalog } = await import("@/lib/ingest/core/merge-catalog");
+    const merged = mergeIncomingCatalog(existing, {
+      products: [product("pl-1", "price-list")],
+      images: [image("pl-own-v2", "pl-1")],
+      stats,
+    });
+    expect(merged.images.map((i) => i.imageId).sort()).toEqual(["ls-on-pl", "ls-own", "pl-own-v2"]);
+  });
+
+  it("replaces all La Shine photos, including attached ones, when La Shine is re-ingested", async () => {
+    const { mergeIncomingCatalog } = await import("@/lib/ingest/core/merge-catalog");
+    const merged = mergeIncomingCatalog(existing, {
+      products: [product("ls-1", "la-shine")],
+      images: [image("ls-own-v2", "ls-1"), image("ls-on-pl-v2", "pl-1", "la-shine")],
+      stats,
+    });
+    expect(merged.images.map((i) => i.imageId).sort()).toEqual(["ls-on-pl-v2", "ls-own-v2", "pl-own"]);
+  });
+});

@@ -11,6 +11,8 @@ export type CatalogImageRecord = {
   imagePath: string;
   contentHash: string;
   assetKey?: string;
+  /** Set when the photo comes from a different PDF than its product. */
+  sourceCatalogFileId?: string;
 };
 
 export type CatalogRecord = CatalogProduct & {
@@ -63,7 +65,8 @@ async function loadCatalogFromSource(): Promise<void> {
   if (appConfig.catalogJsonUrl) {
     source = appConfig.catalogJsonUrl;
     const response = await fetch(appConfig.catalogJsonUrl, {
-      next: { revalidate: 300 },
+      // Held in memory per instance; a Data Cache layer would pin stale R2 data across deploys.
+      cache: "no-store",
     });
     if (!response.ok) {
       throw new Error(`Failed to fetch catalog (${response.status}): ${appConfig.catalogJsonUrl}`);
@@ -127,6 +130,7 @@ export function buildCatalogRecords(
       imagePath: image.imagePath,
       contentHash: image.contentHash,
       assetKey: assetKeyFromImagePath(image.imagePath),
+      ...(image.sourceCatalogFileId ? { sourceCatalogFileId: image.sourceCatalogFileId } : {}),
     });
     byProduct.set(image.productId, list);
   }

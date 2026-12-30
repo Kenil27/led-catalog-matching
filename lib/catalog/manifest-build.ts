@@ -6,7 +6,7 @@ export type CatalogProductLike = Pick<
   CatalogProduct,
   "catalogFileId" | "catalogFileName" | "productId"
 > & {
-  images?: Pick<CatalogProductImage, "imageId">[];
+  images?: Pick<CatalogProductImage, "imageId" | "sourceCatalogFileId">[];
 };
 
 function displayNameFromFileName(catalogFileName: string): string {
@@ -34,6 +34,15 @@ export function buildManifestEntriesFromProducts(
     (options?.previous ?? []).map((entry) => [entry.catalogFileId, entry]),
   );
 
+  // Photos count toward the PDF they came from, not the product they are attached to.
+  const imagesByCatalog = new Map<string, number>();
+  for (const product of products) {
+    for (const image of product.images ?? []) {
+      const source = image.sourceCatalogFileId ?? product.catalogFileId;
+      imagesByCatalog.set(source, (imagesByCatalog.get(source) ?? 0) + 1);
+    }
+  }
+
   const byCatalog = new Map<string, CatalogProductLike[]>();
   for (const product of products) {
     const list = byCatalog.get(product.catalogFileId) ?? [];
@@ -48,10 +57,7 @@ export function buildManifestEntriesFromProducts(
     const sample = group[0];
     const catalogFileName = sample.catalogFileName;
     const prior = previousById.get(catalogFileId);
-    let imageCount = 0;
-    for (const product of group) {
-      imageCount += product.images?.length ?? 0;
-    }
+    const imageCount = imagesByCatalog.get(catalogFileId) ?? 0;
     const ingestedAt =
       touch.has(catalogFileId) ? new Date().toISOString() : (prior?.ingestedAt ?? defaultIngestedAt);
     entries.push({

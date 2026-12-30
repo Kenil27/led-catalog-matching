@@ -101,7 +101,7 @@ async function main(): Promise<void> {
   }
 
   const provider = new GeminiEmbeddingProvider();
-  const stats = await indexNormalizedCatalog(indexTarget, provider);
+  const stats = await indexNormalizedCatalog(indexTarget, provider, merged.products);
   console.log("ingest stats", {
     catalogFileId: catalogFileId ?? "(all)",
     totalPages: stats.totalPages,

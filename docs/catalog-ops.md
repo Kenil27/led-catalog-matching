@@ -71,6 +71,14 @@ npm run ingest:catalog -- --pdf new-catalog-2026
 npm run publish:assets
 ```
 
+If `publish:assets` fails on a transient R2 error (it re-uploads every catalog, no retries), publish just the new catalogs instead — it skips objects already on R2 and retries:
+
+```bash
+CATALOG_PDF_DIR=/path/to/LED/data/catalogs npx tsx scripts/publish-catalogs.mts sambhav-lights-2nd-edition sambhav-lights-3rd-edition
+```
+
+Production keeps `catalog.json` in memory per server instance, so **redeploy** (push to `main`) after publishing for the live site to pick up new catalogs.
+
 What happens:
 
 1. Extract + normalize **only** that PDF.
@@ -92,7 +100,23 @@ Use single-PDF mode when adding catalog #6+ to avoid redundant extract work and 
 
 Filenames matching **`price list`** or **`philomina`** use **`philomina-2026`**: grid price-list pages, product codes like `7-089-12xE14`, one image per SKU.
 
-Filenames matching **`beluga`**, **`table lamp`**, or **`visual catalog`** use the **`visual-catalog`** template: one product per page (cover skipped), specs from images only. Item codes are page labels (`P2`, `P3`, …) until OCR or manual metadata is added.
+Filenames matching **`beluga ceiling lights`** or **`beluga hanging lights`** use **`beluga-2026`**: one lamp per flattened page (spec card + studio shot + room photo). Gemini vision reads the model number, finish, size, source, power and price, plus the photo boxes; readings are cached in `_raw/<stem>/vision/`. It defaults to `gemini-3.6-flash` (flash-lite skips spec fields on these pages); `CATALOG_VISION_MODEL` overrides it. Readings where the model leaked reasoning or looped are detected and re-read automatically.
+
+Other filenames matching **`beluga`**, **`table lamp`**, or **`visual catalog`** use the **`visual-catalog`** template: one product per page (cover skipped), specs from images only. Item codes are page labels (`P2`, `P3`, …) until OCR or manual metadata is added.
+
+Filenames matching **`la shine`** or **`de retro`** use **`radiant-la-shine`**: flattened two-page spreads. Gemini vision reads product codes, material, colour, size, and lamp photo boxes (plus room shots when attributed); readings are cached in `_raw/<stem>/vision/`. SKUs that already exist in another catalog (e.g. the Philomina price list) get these photos attached instead of duplicate products.
+
+Filenames matching **`sambhav`** (Sambhav Lights 2nd / 3rd Edition) use the same template with a single-page prompt that also reads the `₹` price. These are Canva pages built from several photos (or a scanned page with a garbled OCR layer), so each page is rendered whole before the vision read.
+
+**BELUGA HANGING LIGHTS** is ~312 pages (one vision call per product page). On the Gemini free tier, budget ~15–18 new pages per day (`CATALOG_VISION_MAX_NEW_PAGES=15`) and re-run until `_raw/beluga-hanging-lights/vision/` is full; cached readings do not use quota. Point `CATALOG_PDF_DIR` at your real `data/catalogs` folder if the workspace only symlinks `data/extracted`.
+
+```bash
+export CATALOG_PDF_DIR=/path/to/LED/data/catalogs
+CATALOG_VISION_MAX_NEW_PAGES=15 npm run ingest:catalog -- --pdf "BELUGA HANGING LIGHTS.pdf"
+npm run publish:assets
+```
+
+If ingest stops with a daily quota message, partial products are still merged; run the same command again after the quota resets.
 
 ---
 

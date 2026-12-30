@@ -9,6 +9,7 @@ import { hashKey, partitionByHash } from "@/lib/ingest/core/hash";
 import { catalogStemFromFileName, pointIdFromContentHash } from "@/lib/ingest/core/product-id";
 import { resolveCatalogTemplate } from "@/lib/ingest/core/template-registry";
 import type {
+  CatalogProduct,
   IngestRunStats,
   NormalizedCatalog,
   PageRender,
@@ -36,8 +37,18 @@ export function runCommand(command: string, args: string[]): Promise<void> {
 
 export async function extractPdfRaw(pdfPath: string, outDir: string): Promise<RawCatalogExtract> {
   await fs.mkdir(outDir, { recursive: true });
+  const rawPath = path.join(outDir, "raw.json");
+  try {
+    const [pdfStat, rawStat] = await Promise.all([fs.stat(pdfPath), fs.stat(rawPath)]);
+    if (rawStat.mtimeMs >= pdfStat.mtimeMs) {
+      console.log(`using cached extract ${rawPath}`);
+      return JSON.parse(await fs.readFile(rawPath, "utf8")) as RawCatalogExtract;
+    }
+  } catch {
+    // missing raw or pdf — run extract
+  }
   await runCommand(pythonBin(), [path.join(process.cwd(), "scripts/extract_pdf.py"), "extract", pdfPath, outDir]);
-  const raw = JSON.parse(await fs.readFile(path.join(outDir, "raw.json"), "utf8")) as RawCatalogExtract;
+  const raw = JSON.parse(await fs.readFile(rawPath, "utf8")) as RawCatalogExtract;
   return raw;
 }
 
@@ -120,6 +131,8 @@ export function mergeNormalizedCatalogs(catalogs: NormalizedCatalog[]): Normaliz
 export async function indexNormalizedCatalog(
   catalog: NormalizedCatalog,
   embeddingProvider: EmbeddingProvider,
+  /** Products from other catalogs that incoming photos may be attached to. */
+  productLookup: CatalogProduct[] = [],
 ): Promise<IngestRunStats> {
   const stats: IngestRunStats = {
     ...catalog.stats,
@@ -139,7 +152,9 @@ export async function indexNormalizedCatalog(
   const { toEmbed, skipped } = partitionByHash(catalog.images, indexed, embeddingProvider.modelId);
   stats.duplicatesSkipped = skipped.length;
 
-  const productsById = new Map(catalog.products.map((product) => [product.productId, product]));
+  const productsById = new Map(
+    [...productLookup, ...catalog.products].map((product) => [product.productId, product]),
+  );
   for (const image of skipped) {
     const product = productsById.get(image.productId);
     if (!product) {

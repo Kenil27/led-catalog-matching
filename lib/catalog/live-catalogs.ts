@@ -33,8 +33,16 @@ export function listLiveCatalogs(
         ingestedAt: manifest.get(product.catalogFileId)?.ingestedAt,
       };
     current.productCount += 1;
-    current.imageCount += product.images.length;
+    current.imageCount += product.images.filter((image) => !image.sourceCatalogFileId).length;
     byId.set(product.catalogFileId, current);
+  }
+  // Photos attached to another catalog's product still count for the PDF they came from.
+  for (const product of records) {
+    for (const image of product.images) {
+      if (!image.sourceCatalogFileId) continue;
+      const source = byId.get(image.sourceCatalogFileId);
+      if (source) source.imageCount += 1;
+    }
   }
   return [...byId.values()].sort((a, b) => a.displayName.localeCompare(b.displayName));
 }
