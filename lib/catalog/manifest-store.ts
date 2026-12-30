@@ -40,7 +40,7 @@ async function loadManifestFromSource(): Promise<void> {
 
   if (manifestUrl) {
     source = manifestUrl;
-    const response = await fetch(manifestUrl, { next: { revalidate: 300 } });
+    const response = await fetch(manifestUrl, { cache: "no-store" } /* in-memory per instance; see store.ts */);
     if (!response.ok) {
       throw new Error(`Failed to fetch catalog manifest (${response.status}): ${source}`);
     }

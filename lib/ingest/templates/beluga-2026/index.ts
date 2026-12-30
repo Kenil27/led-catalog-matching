@@ -132,9 +132,10 @@ export const beluga2026Template: CatalogTemplate = {
         reading = await readSpreadCached(bytes, cacheFile, BELUGA_PROMPT, BELUGA_VISION_MODEL);
       } catch (error) {
         if (!cacheHit) newVisionPages -= 1;
-        if (isDailyVisionQuotaError(error)) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (isDailyVisionQuotaError(error) || /503|UNAVAILABLE|high demand/i.test(message)) {
           console.warn(
-            `beluga-2026: Gemini daily vision quota hit at page ${page.pageNumber}; keeping ${products.size} products from earlier pages. Re-run ingest when quota resets.`,
+            `beluga-2026: vision stalled at page ${page.pageNumber} (${message.slice(0, 120)}); keeping ${products.size} products from earlier pages. Re-run ingest to continue.`,
           );
           break;
         }

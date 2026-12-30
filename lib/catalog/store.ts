@@ -65,7 +65,8 @@ async function loadCatalogFromSource(): Promise<void> {
   if (appConfig.catalogJsonUrl) {
     source = appConfig.catalogJsonUrl;
     const response = await fetch(appConfig.catalogJsonUrl, {
-      next: { revalidate: 300 },
+      // Held in memory per instance; a Data Cache layer would pin stale R2 data across deploys.
+      cache: "no-store",
     });
     if (!response.ok) {
       throw new Error(`Failed to fetch catalog (${response.status}): ${appConfig.catalogJsonUrl}`);

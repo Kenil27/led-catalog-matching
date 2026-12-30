@@ -21,7 +21,7 @@ export function resolveCatalogTemplate(fileName: string): CatalogTemplate {
   const match = TEMPLATES.find((template) => template.matches(fileName));
   if (!match) {
     throw new Error(
-      `No ingest template registered for "${fileName}". Supported: Beluga Ceiling/Hanging, Geo Liting, GlitterOn 2026, Philomina price list, Radiant La Shine, Teenbatti, visual/image-only (e.g. Beluga).`,
+      `No ingest template registered for "${fileName}". Supported: Beluga Ceiling/Hanging, Geo Liting, GlitterOn 2026, Philomina price list, Radiant La Shine / De Retro, Sambhav Lights, Teenbatti, visual/image-only (e.g. Beluga).`,
     );
   }
   return match;

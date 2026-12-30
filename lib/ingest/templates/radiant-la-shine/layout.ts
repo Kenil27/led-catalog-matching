@@ -1,6 +1,34 @@
-import type { Box2d } from "@/lib/ingest/templates/radiant-la-shine/vision";
+import type { Box2d, SpreadReading } from "@/lib/ingest/templates/radiant-la-shine/vision";
 
-export const LA_SHINE_FILE_PATTERN = /la[\s_-]*shine/i;
+/** Image-only catalogs read by Gemini vision: Radiant spreads (La Shine, De Retro) and Sambhav Lights pages. */
+export const LA_SHINE_FILE_PATTERN = /(?:la[\s_-]*shine|de[\s_-]*retro|sambhav)/i;
+
+export const SAMBHAV_FILE_PATTERN = /sambhav/i;
+
+export const SAMBHAV_PROMPT = `This image is one page of the Sambhav Lights catalog.
+products: every lamp with a printed caption block (code, material, finish/colour, size, price).
+Codes look like "9865", "6858/1D", "SL1101/450 BK", "SL6744/1". Copy code, material, colour, size and price exactly as printed.
+box_2d must tightly cover the plain-background studio photo of that lamp, not its caption.
+rooms: every interior/room photograph. box_2d covers the whole room photo.
+If the main lamp in the room is one of the captioned products on this page, set code to that product's code; otherwise omit code.
+Cover, index and contact pages: return empty arrays.
+box_2d is [ymin, xmin, ymax, xmax] on a 0-1000 scale.`;
+
+/** The Sambhav font draws "1" like "I": "SLI031" / "39308/IB" / "SL6745-DI50" → "SL1031" / "39308/1B" / "SL6745-D150". */
+export function fixSambhavCode(code: string): string {
+  return code.replace(/I(?=\d)|(?<=[\d/-])I/g, "1");
+}
+
+/** Fix Sambhav codes and drop code-less captions (the cover lists "wall light", "chandelier", …). */
+export function fixSambhavReading(reading: SpreadReading): SpreadReading {
+  const fix = (code: string | undefined) => (code ? fixSambhavCode(code) : code);
+  return {
+    products: reading.products
+      .map((p) => ({ ...p, code: fixSambhavCode(p.code) }))
+      .filter((p) => /\d/.test(p.code)),
+    rooms: reading.rooms.map((r) => ({ ...r, code: fix(r.code) })),
+  };
+}
 
 /** "6-445-16 x G9" / "6-445-16×G9" → "6-445-16xg9" so codes compare across catalogs. */
 export function normalizeModelCode(code: string): string {

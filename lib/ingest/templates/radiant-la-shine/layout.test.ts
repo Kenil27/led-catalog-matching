@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveCatalogTemplate } from "@/lib/ingest/core/template-registry";
-import { boxToCrop, normalizeModelCode } from "@/lib/ingest/templates/radiant-la-shine/layout";
+import { MAX_EMBEDDED_SPREAD_PIXELS } from "@/lib/ingest/templates/radiant-la-shine/index";
+import { boxToCrop, fixSambhavCode, fixSambhavReading, normalizeModelCode } from "@/lib/ingest/templates/radiant-la-shine/layout";
 import { sanitizeReading } from "@/lib/ingest/templates/radiant-la-shine/vision";
 
 describe("radiant la shine layout", () => {
@@ -31,5 +32,29 @@ describe("radiant la shine layout", () => {
 
   it("is chosen for the La Shine PDF", () => {
     expect(resolveCatalogTemplate("_RADIANT LA-SHINE-2025.pdf").id).toBe("radiant-la-shine");
+  });
+
+  it("is chosen for the De Retro PDF", () => {
+    expect(resolveCatalogTemplate("RADIANT NEW DE RETRO-2025.pdf").id).toBe("radiant-la-shine");
+  });
+
+  it("is chosen for the Sambhav Lights PDFs", () => {
+    expect(resolveCatalogTemplate("Sambhav Lights 2nd Edition.pdf").id).toBe("radiant-la-shine");
+    expect(resolveCatalogTemplate("Sambhav Lights 3rd Edition.pdf").id).toBe("radiant-la-shine");
+  });
+
+  it("reads Sambhav I-shaped ones as 1 and drops code-less captions", () => {
+    expect(["SLI031", "39308/IB", "SL6745-DI50", "SL6743/IH", "SL312IC", "6858/1D", "122/Black"].map(fixSambhavCode)).toEqual(
+      ["SL1031", "39308/1B", "SL6745-D150", "SL6743/1H", "SL3121C", "6858/1D", "122/Black"],
+    );
+    const box: [number, number, number, number] = [0, 0, 10, 10];
+    const fixed = fixSambhavReading({ products: [{ code: "chandelier", box_2d: box }, { code: "SLI020", box_2d: box }], rooms: [{ box_2d: box, code: "SLI020" }] });
+    expect(fixed.products.map((p) => p.code)).toEqual(["SL1020"]);
+    expect(fixed.rooms[0].code).toBe("SL1020");
+  });
+
+  it("skips oversized embedded spreads in favor of a page render", () => {
+    expect(1071 * 758).toBeLessThanOrEqual(MAX_EMBEDDED_SPREAD_PIXELS);
+    expect(2547 * 3506).toBeGreaterThan(MAX_EMBEDDED_SPREAD_PIXELS);
   });
 });

@@ -37,8 +37,18 @@ export function runCommand(command: string, args: string[]): Promise<void> {
 
 export async function extractPdfRaw(pdfPath: string, outDir: string): Promise<RawCatalogExtract> {
   await fs.mkdir(outDir, { recursive: true });
+  const rawPath = path.join(outDir, "raw.json");
+  try {
+    const [pdfStat, rawStat] = await Promise.all([fs.stat(pdfPath), fs.stat(rawPath)]);
+    if (rawStat.mtimeMs >= pdfStat.mtimeMs) {
+      console.log(`using cached extract ${rawPath}`);
+      return JSON.parse(await fs.readFile(rawPath, "utf8")) as RawCatalogExtract;
+    }
+  } catch {
+    // missing raw or pdf — run extract
+  }
   await runCommand(pythonBin(), [path.join(process.cwd(), "scripts/extract_pdf.py"), "extract", pdfPath, outDir]);
-  const raw = JSON.parse(await fs.readFile(path.join(outDir, "raw.json"), "utf8")) as RawCatalogExtract;
+  const raw = JSON.parse(await fs.readFile(rawPath, "utf8")) as RawCatalogExtract;
   return raw;
 }
 

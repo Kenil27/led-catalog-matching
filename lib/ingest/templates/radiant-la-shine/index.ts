@@ -9,24 +9,56 @@ import type {
   CatalogProductImage,
   CatalogTemplate,
   NormalizedCatalog,
+  PageRender,
   ProductView,
   RawCatalogPage,
 } from "@/lib/ingest/core/types";
-import { boxToCrop, LA_SHINE_FILE_PATTERN, normalizeModelCode } from "@/lib/ingest/templates/radiant-la-shine/layout";
+import { normalizeBelugaPrice } from "@/lib/ingest/templates/beluga-2026/layout";
+import {
+  boxToCrop,
+  LA_SHINE_FILE_PATTERN,
+  fixSambhavReading,
+  normalizeModelCode,
+  SAMBHAV_FILE_PATTERN,
+  SAMBHAV_PROMPT,
+} from "@/lib/ingest/templates/radiant-la-shine/layout";
 import { readSpreadCached, type Box2d } from "@/lib/ingest/templates/radiant-la-shine/vision";
 
 /** Crops smaller than this are captions or slivers, not usable photos. */
 const MIN_CROP_EDGE = 120;
 
+/** De Retro (and similar) embed huge placeholder PNGs; real spreads stay under ~1.5M px. */
+export const MAX_EMBEDDED_SPREAD_PIXELS = 1_500_000;
+
 function drawnImage(page: RawCatalogPage) {
-  // Every page references all images; only the one actually drawn has a bbox.
-  return page.images
-    .filter((image) => image.bbox[2] - image.bbox[0] > 0 && image.bbox[3] - image.bbox[1] > 0)
-    .sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  // Every page references all images; only the ones actually drawn have a bbox.
+  const drawn = page.images.filter((image) => image.bbox[2] - image.bbox[0] > 0 && image.bbox[3] - image.bbox[1] > 0);
+  // Several drawn photos (Canva-built Sambhav pages) means no single flattened spread: render the page.
+  return drawn.length === 1 ? drawn[0] : undefined;
+}
+
+async function loadSpread(
+  page: RawCatalogPage,
+  renderPage: (pageNumber: number) => Promise<PageRender>,
+): Promise<{ spread: Buffer; size: { width: number; height: number }; rendered: boolean }> {
+  const drawn = drawnImage(page);
+  if (drawn && drawn.width * drawn.height <= MAX_EMBEDDED_SPREAD_PIXELS) {
+    return {
+      spread: await fs.readFile(drawn.path),
+      size: { width: drawn.width, height: drawn.height },
+      rendered: false,
+    };
+  }
+  const rendered = await renderPage(page.pageNumber);
+  return {
+    spread: await fs.readFile(rendered.imagePath),
+    size: { width: rendered.width, height: rendered.height },
+    rendered: true,
+  };
 }
 
 /**
- * Radiant "La Shine": flattened two-page spreads (no text layer). Gemini vision
+ * Radiant La Shine / De Retro: image-only catalogs (no text layer). Gemini vision
  * reads captions + photo boxes (cached in _raw/<stem>/vision). Codes that already
  * exist in another catalog (the Philomina price list) get these photos attached
  * instead of a duplicate product.
@@ -49,6 +81,9 @@ export const radiantLaShineTemplate: CatalogTemplate = {
     const images: CatalogProductImage[] = [];
     const seenHashes = new Set<string>();
     let imagesDiscovered = 0;
+    let pagesRendered = 0;
+    const prompt = SAMBHAV_FILE_PATTERN.test(options.catalogFileName) ? SAMBHAV_PROMPT : undefined;
+    const visionDir = path.join(path.dirname(options.extractedDir), "_raw", options.catalogStem, "vision");
 
     async function addCrop(input: {
       spread: Buffer;
@@ -89,16 +124,15 @@ export const radiantLaShineTemplate: CatalogTemplate = {
     }
 
     for (const page of extract.pages) {
-      const drawn = drawnImage(page);
-      if (!drawn) continue;
-      const spread = await fs.readFile(drawn.path);
-      const size = { width: drawn.width, height: drawn.height };
-      const visionDir = path.join(path.dirname(path.dirname(drawn.path)), "vision");
+      const { spread, size, rendered } = await loadSpread(page, options.renderPage);
+      if (rendered) pagesRendered += 1;
       await fs.mkdir(visionDir, { recursive: true });
-      const reading = await readSpreadCached(
+      const cached = await readSpreadCached(
         spread,
         path.join(visionDir, `p${String(page.pageNumber).padStart(3, "0")}.json`),
+        prompt,
       );
+      const reading = prompt ? fixSambhavReading(cached) : cached;
 
       const resolve = (code: string) => {
         const key = normalizeModelCode(code);
@@ -129,6 +163,7 @@ export const radiantLaShineTemplate: CatalogTemplate = {
           product.material ??= item.material?.trim() || undefined;
           product.finish ??= item.colour?.trim() || undefined;
           product.dimensions ??= item.size?.trim() || undefined;
+          product.listPrice ??= normalizeBelugaPrice(item.price);
         }
         await addCrop({ spread, size, box: item.box_2d, view: "studio", pageNumber: page.pageNumber, index, ...target });
       }
@@ -163,7 +198,7 @@ export const radiantLaShineTemplate: CatalogTemplate = {
         imagesRejected: imagesDiscovered - images.length,
         productsDiscovered: productList.length,
         productImagesMapped: images.length,
-        pagesRendered: 0,
+        pagesRendered,
       },
     };
   },

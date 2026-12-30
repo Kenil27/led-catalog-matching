@@ -64,7 +64,7 @@ async function readProjection(): Promise<SearchProjection | undefined> {
   if (process.env.SEARCH_PROJECTION === "off") return undefined;
   const url = remoteProjectionUrl();
   if (url) {
-    const response = await fetch(url, { next: { revalidate: 300 } });
+    const response = await fetch(url, { cache: "no-store" } /* in-memory per instance; see store.ts */);
     if (!response.ok) {
       console.warn(`search projection not found (${response.status}); using raw embeddings.`);
       return undefined;
