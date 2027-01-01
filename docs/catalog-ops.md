@@ -100,7 +100,7 @@ Use single-PDF mode when adding catalog #6+ to avoid redundant extract work and 
 
 Filenames matching **`price list`** or **`philomina`** use **`philomina-2026`**: grid price-list pages, product codes like `7-089-12xE14`, one image per SKU.
 
-Filenames matching **`beluga ceiling lights`** or **`beluga hanging lights`** use **`beluga-2026`**: one lamp per flattened page (spec card + studio shot + room photo). Gemini vision reads the model number, finish, size, source, power and price, plus the photo boxes; readings are cached in `_raw/<stem>/vision/`. It defaults to `gemini-3.6-flash` (flash-lite skips spec fields on these pages); `CATALOG_VISION_MODEL` overrides it. Readings where the model leaked reasoning or looped are detected and re-read automatically.
+Filenames matching **`beluga ceiling / hanging / wall / picture light(s)`** use **`beluga-2026`**: one lamp per flattened page (spec card + studio shot + room photo). Gemini vision reads the model number, finish, size, source, power and price, plus the photo boxes; readings are cached in `_raw/<stem>/vision/`. It defaults to `gemini-3.6-flash` (flash-lite skips spec fields on these pages); `CATALOG_VISION_MODEL` overrides it. Readings where the model leaked reasoning or looped are detected and re-read automatically. Picture Light pages hold three lamp cards built from separate images, so those pages are rendered whole and read as one product per card. Wall and Picture Lights get category `wall`.
 
 Other filenames matching **`beluga`**, **`table lamp`**, or **`visual catalog`** use the **`visual-catalog`** template: one product per page (cover skipped), specs from images only. Item codes are page labels (`P2`, `P3`, …) until OCR or manual metadata is added.
 

@@ -1,5 +1,5 @@
 export type ProductView = "lifestyle" | "studio" | "page";
-export type ProductCategory = "floor" | "table" | "ceiling" | "chandelier" | "unknown";
+export type ProductCategory = "floor" | "table" | "ceiling" | "chandelier" | "wall" | "unknown";
 
 export type SpecBlock = {
   itemNo: string;
@@ -107,7 +107,7 @@ export type TemplateNormalizeOptions = {
   catalogFileName: string;
   catalogStem: string;
   extractedDir: string;
-  renderPage: (pageNumber: number) => Promise<PageRender>;
+  renderPage: (pageNumber: number, dpi?: number) => Promise<PageRender>;
 };
 
 export type PageRender = {

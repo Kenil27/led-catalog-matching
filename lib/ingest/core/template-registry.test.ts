@@ -18,6 +18,8 @@ describe("resolveCatalogTemplate", () => {
   it("resolves beluga-2026 for Beluga Ceiling / Hanging Lights", () => {
     expect(resolveCatalogTemplate("BELUGA CEILING LIGHTS.pdf").id).toBe("beluga-2026");
     expect(resolveCatalogTemplate("BELUGA HANGING LIGHTS.pdf").id).toBe("beluga-2026");
+    expect(resolveCatalogTemplate("BELUGA WALL LIGHTS 2026-1.pdf").id).toBe("beluga-2026");
+    expect(resolveCatalogTemplate("BELUGA PICTURE LIGHT 2026.pdf").id).toBe("beluga-2026");
   });
 
   it("resolves visual-catalog for NL Edition", () => {
