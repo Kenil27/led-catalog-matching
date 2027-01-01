@@ -8,6 +8,7 @@ import type {
   CatalogProductImage,
   CatalogTemplate,
   NormalizedCatalog,
+  PageRender,
   ProductView,
   RawCatalogPage,
 } from "@/lib/ingest/core/types";
@@ -30,6 +31,8 @@ import {
 } from "@/lib/ingest/templates/radiant-la-shine/vision";
 
 const MIN_CROP_EDGE = 200;
+/** Picture Light cards include thin linear bars (~75 px tall at 300 dpi); keep them if long enough. */
+const MIN_THIN_CROP_EDGE = 60;
 
 function visionNewPageBudget(): number | undefined {
   const raw = process.env.CATALOG_VISION_MAX_NEW_PAGES?.trim();
@@ -52,10 +55,15 @@ function largestBox(boxes: Box2d[]): Box2d {
   return boxes.reduce((best, box) => (area(box) > area(best) ? box : best));
 }
 
-function drawnImage(page: RawCatalogPage) {
-  return page.images
-    .filter((image) => image.bbox[2] - image.bbox[0] > 0 && image.bbox[3] - image.bbox[1] > 0)
-    .sort((a, b) => b.width * b.height - a.width * a.height)[0];
+/** Flattened pages draw one image; Picture Light pages are built from several, so those get rendered. */
+async function loadPage(
+  page: RawCatalogPage,
+  renderPage: (pageNumber: number, dpi?: number) => Promise<PageRender>,
+): Promise<{ bytes: Buffer; rendered: boolean }> {
+  const drawn = page.images.filter((image) => image.bbox[2] - image.bbox[0] > 0 && image.bbox[3] - image.bbox[1] > 0);
+  if (drawn.length === 1) return { bytes: await fs.readFile(drawn[0].path), rendered: false };
+  // 300 dpi: each lamp photo is only ~1.5 inches tall on these pages.
+  return { bytes: await fs.readFile((await renderPage(page.pageNumber, 300)).imagePath), rendered: true };
 }
 
 /**
@@ -76,6 +84,9 @@ export const beluga2026Template: CatalogTemplate = {
     let imagesDiscovered = 0;
     const newPageBudget = visionNewPageBudget();
     let newVisionPages = 0;
+    let pagesRendered = 0;
+    let allowThin = false; // only on rendered (Picture Light) pages
+    const visionDir = path.join(path.dirname(options.extractedDir), "_raw", options.catalogStem, "vision");
 
     async function addCrop(
       page: Buffer,
@@ -88,7 +99,9 @@ export const beluga2026Template: CatalogTemplate = {
     ): Promise<void> {
       imagesDiscovered += 1;
       const crop = boxToCrop(box, size.width, size.height, 0.01);
-      if (Math.min(crop.width, crop.height) < MIN_CROP_EDGE) return;
+      const minEdge = Math.min(crop.width, crop.height);
+      if (Math.max(crop.width, crop.height) < MIN_CROP_EDGE || minEdge < MIN_THIN_CROP_EDGE) return;
+      if (minEdge < MIN_CROP_EDGE && !allowThin) return;
       const bytes = await sharp(page).extract(crop).jpeg({ quality: 92 }).toBuffer();
       const hash = sha256Bytes(bytes);
       if (seen.has(`${productId}:${hash}`)) return;
@@ -110,12 +123,11 @@ export const beluga2026Template: CatalogTemplate = {
     }
 
     for (const page of extract.pages) {
-      const drawn = drawnImage(page);
-      if (!drawn) continue;
-      const bytes = await fs.readFile(drawn.path);
+      const { bytes, rendered } = await loadPage(page, options.renderPage);
+      if (rendered) pagesRendered += 1;
+      allowThin = rendered;
       const meta = await sharp(bytes).metadata();
-      const size = { width: meta.width ?? drawn.width, height: meta.height ?? drawn.height };
-      const visionDir = path.join(path.dirname(path.dirname(drawn.path)), "vision");
+      const size = { width: meta.width!, height: meta.height! };
       await fs.mkdir(visionDir, { recursive: true });
       const cacheFile = path.join(visionDir, `p${String(page.pageNumber).padStart(3, "0")}.json`);
       const cacheHit = await hasGoodVisionCache(cacheFile);
@@ -173,7 +185,10 @@ export const beluga2026Template: CatalogTemplate = {
         const product = productFor(code);
         for (const item of entries) {
           product.finish ??= item.colour?.trim() || undefined;
-          product.dimensions ??= item.size?.trim() || undefined;
+          // Picture Light cards have no SIZE row; the model then puts COLOUR TEMP ("3 IN 1") there.
+          const size = item.size?.trim();
+          if (size && /^\d\s*in\s*1$/i.test(size)) item.material ||= size;
+          else product.dimensions ??= size || undefined;
           product.lamp ??= item.lamp?.trim() || undefined;
           product.wattage ??= item.power?.trim() || undefined;
           product.listPrice ??= normalizeBelugaPrice(item.price);
@@ -207,7 +222,7 @@ export const beluga2026Template: CatalogTemplate = {
         imagesRejected: imagesDiscovered - images.length,
         productsDiscovered: productList.length,
         productImagesMapped: images.length,
-        pagesRendered: 0,
+        pagesRendered,
       },
     };
   },

@@ -52,7 +52,12 @@ export async function extractPdfRaw(pdfPath: string, outDir: string): Promise<Ra
   return raw;
 }
 
-async function renderPages(pdfPath: string, outDir: string, pages: number[]): Promise<Map<number, PageRender>> {
+async function renderPages(
+  pdfPath: string,
+  outDir: string,
+  pages: number[],
+  dpi: number = GEO_LITING_RULES.renderFallbackDpi,
+): Promise<Map<number, PageRender>> {
   const map = new Map<number, PageRender>();
   if (pages.length === 0) return map;
   await runCommand(pythonBin(), [
@@ -63,7 +68,7 @@ async function renderPages(pdfPath: string, outDir: string, pages: number[]): Pr
     "--pages",
     pages.join(","),
     "--dpi",
-    String(GEO_LITING_RULES.renderFallbackDpi),
+    String(dpi),
   ]);
   const rendered = JSON.parse(await fs.readFile(path.join(outDir, "renders.json"), "utf8")) as PageRender[];
   for (const item of rendered) map.set(item.pageNumber, item);
@@ -77,17 +82,18 @@ export async function normalizeCatalog(pdfPath: string): Promise<NormalizedCatal
   const rawDir = path.join(appConfig.extractedDir, "_raw", stem);
   const productDir = path.join(appConfig.extractedDir, "products");
   const extract = await extractPdfRaw(pdfPath, rawDir);
-  const pendingRenders = new Map<number, Promise<PageRender>>();
+  const pendingRenders = new Map<string, Promise<PageRender>>();
 
-  const getRender = async (pageNumber: number): Promise<PageRender> => {
-    const existing = pendingRenders.get(pageNumber);
+  const getRender = async (pageNumber: number, dpi?: number): Promise<PageRender> => {
+    const key = `${pageNumber}@${dpi ?? "default"}`;
+    const existing = pendingRenders.get(key);
     if (existing) return existing;
-    const job = renderPages(pdfPath, rawDir, [pageNumber]).then((map) => {
+    const job = renderPages(pdfPath, rawDir, [pageNumber], dpi).then((map) => {
       const page = map.get(pageNumber);
       if (!page) throw new Error(`Missing render for page ${pageNumber}`);
       return page;
     });
-    pendingRenders.set(pageNumber, job);
+    pendingRenders.set(key, job);
     return job;
   };
 
